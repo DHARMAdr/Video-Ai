@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import ingest
+from .. import ingest, picture as pic
 from . import video as videos
 
 REF_HEIGHT = 1080
@@ -61,8 +61,13 @@ def names(root) -> list:
 
 
 def full_width(info: dict) -> int:
-    """Width of the video after scaling its height to 1080."""
-    return int(round(info["width"] * REF_HEIGHT / info["height"])) // 2 * 2
+    """Width of the video after scaling its game picture (or whole frame) to 1080 high."""
+    return int(round(info["width"] * REF_HEIGHT / pic.picture_of(info)[3])) // 2 * 2
+
+
+def full_height(info: dict) -> int:
+    """Height of the whole video at that same scale (1080 when there are no borders)."""
+    return int(round(info["height"] * REF_HEIGHT / pic.picture_of(info)[3])) // 2 * 2
 
 
 def add(root, video, time_s: float, box, name: str, kind: str = "feed") -> dict:
@@ -81,8 +86,10 @@ def add(root, video, time_s: float, box, name: str, kind: str = "feed") -> dict:
     except (TypeError, ValueError):
         raise ValueError("Draw the box again.")
     info = ingest.probe(Path(video))
+    if kind == "feed":                    # measured like the kill feed: without black borders
+        info = pic.locate(video, info)
     width = full_width(info)
-    big = {"width": width, "height": REF_HEIGHT, "duration": info["duration"]}
+    big = {"width": width, "height": full_height(info), "duration": info["duration"]}
     w, h = videos.sized(big, width)
     picture = _frame_scaled(video, info, time_s, w, h)
     crop = picture[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]

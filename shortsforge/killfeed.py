@@ -42,6 +42,7 @@ from pathlib import Path
 import numpy as np
 
 from .imgio import draw_hlines, enlarge, write_png
+from .picture import area, locate, picture_of, roi_box  # noqa: F401 (roi_box is used elsewhere)
 
 # Keys of the game profile that change the detection result. If any of them change,
 # the cached result on disk is thrown away and detection runs again.
@@ -49,28 +50,20 @@ _SIGNATURE_KEYS = ("roi", "scan_fps", "scan_width", "scan_height", "row_height_r
                    "highlight", "min_row_fill", "right_edge_frac", "right_edge_fill",
                    "min_band_fraction", "max_band_rows", "max_rows", "smooth_window",
                    "method", "style", "name_template_id", "name_threshold", "victim_gap",
-                   "name_fps")
-
-
-def roi_box(src_w: int, src_h: int, roi) -> tuple:
-    """Turn the ROI fractions (0-1) into pixel numbers: (x, y, width, height)."""
-    x0, y0, x1, y1 = roi
-    x, y = int(x0 * src_w), int(y0 * src_h)
-    w = min(max(16, int((x1 - x0) * src_w)), src_w - x)
-    h = min(max(16, int((y1 - y0) * src_h)), src_h - y)
-    return x, y, w // 2 * 2, h // 2 * 2          # even numbers are safest for ffmpeg
+                   "name_fps", "roi_of", "bar_colour", "min_start_fill", "min_bar_fill",
+                   "min_run_rows", "line_gap", "line_value", "line_contrast", "min_edge_colour")
 
 
 def row_height_scaled(info: dict, gp: dict) -> float:
     """How tall (in scaled sample pixels) one kill-feed row is."""
-    _, _, _, ch = roi_box(info["width"], info["height"], gp["roi"])
-    # A row is ~40 px tall in a 1080p video; scale for other resolutions, then for our resize.
-    return gp["row_height_ref"] * (info["height"] / 1080.0) * (gp["scan_height"] / ch)
+    _, _, _, ch = area(info, gp)
+    # A row is ~40 px tall in a 1080p game picture; scale for other sizes, then for our resize.
+    return gp["row_height_ref"] * (picture_of(info)[3] / 1080.0) * (gp["scan_height"] / ch)
 
 
 def scan_frames(video, info: dict, gp: dict, start: float = 0.0, duration=None):
     """Yield small RGB pictures (numpy arrays) of the kill-feed area, `scan_fps` per second."""
-    x, y, w, h = roi_box(info["width"], info["height"], gp["roi"])
+    x, y, w, h = area(info, gp)
     out_w, out_h = gp["scan_width"], gp["scan_height"]
     vf = f"fps={gp['scan_fps']},crop={w}:{h}:{x}:{y},scale={out_w}:{out_h}:flags=area"
     cmd = ["ffmpeg", "-v", "error", "-nostdin"]
@@ -118,9 +111,12 @@ def rgb_to_hsv(rgb):
     return hue, sat, mx
 
 
-def highlight_mask(rgb, hl: dict):
-    """True where a pixel has the 'my kill' highlight colour."""
-    hue, sat, val = rgb_to_hsv(rgb)
+def highlight_mask(rgb, hl: dict, hsv=None):
+    """True where a pixel has the 'my kill' highlight colour.
+
+    hsv: pass rgb_to_hsv(rgb) when you already have it (it is the slow part).
+    """
+    hue, sat, val = hsv or rgb_to_hsv(rgb)
     in_hue = np.zeros(hue.shape, dtype=bool)
     for lo, hi in hl["hue_ranges"]:                  # several ranges because red wraps around 360
         in_hue |= (hue >= lo) & (hue <= hi)
@@ -183,8 +179,102 @@ def find_border_rows(mask, gp: dict, row_h: float) -> list:
     return bands
 
 
+def longest_run(line, max_gap: int) -> tuple:
+    """(start, end) of the longest stretch of True on one scan-line, ignoring small holes."""
+    xs = np.flatnonzero(line)
+    if len(xs) == 0:
+        return 0, 0
+    breaks = np.flatnonzero(np.diff(xs) > max_gap + 1)
+    starts = np.concatenate(([xs[0]], xs[breaks + 1]))
+    ends = np.concatenate((xs[breaks], [xs[-1]])) + 1
+    best = int(np.argmax(ends - starts))
+    return int(starts[best]), int(ends[best])
+
+
+def thin_bright_lines(frame, reach: int, min_value: float, contrast: float):
+    """True where a pixel is part of a thin bright horizontal line: brighter than both the
+    pixel `reach` above it and the pixel `reach` below it."""
+    value = frame.max(axis=2).astype(np.float32) / 255.0
+    above = np.concatenate((value[:reach], value[:-reach]))
+    below = np.concatenate((value[reach:], value[-reach:]))
+    return (value >= min_value) & (value - np.maximum(above, below) >= contrast)
+
+
+def find_outline_rows(frame, gp: dict, row_h: float) -> list:
+    """Find YOUR kill-feed lines in a game that puts a FRAME around them (Valorant).
+
+    WHY: Valorant draws a thin pale frame around your own kill line. Its left end (around your
+         portrait) is yellow, then it fades to almost white. Other players' lines have none.
+         There is too little yellow to find it by colour alone.
+    HOW: 1. mark pixels that belong to a thin bright horizontal line;
+         2. long stretches of them on one scan-line are possible frame edges;
+         3. pair a top edge with a bottom edge one row lower that starts at about the same place;
+         4. keep the pair only if the left end is yellow (gp["highlight"]) and the team colour
+            of the line is there too (gp["bar_colour"]). This rejects walls and menus.
+    HOW TO IMPROVE: read the victim side to tell which enemy it was; handle the colour-blind
+         bar colours automatically.
+    """
+    reach = max(2, int(round(row_h * 0.1)))
+    edges = thin_bright_lines(frame, reach, gp.get("line_value", 0.6), gp.get("line_contrast", 0.08))
+    height, width = edges.shape
+    gap = int(gp.get("line_gap", 4))
+    min_len = gp.get("min_run_rows", 1.6) * row_h
+    # Most scan-lines have almost no such pixels; skipping them keeps long videos fast.
+    enough = edges.sum(axis=1) >= min_len * 0.5
+    runs = [longest_run(edges[y], gap) if enough[y] else (0, 0) for y in range(height)]
+    lines, y = [], 0                                   # [(y, x0, x1)] one per frame edge
+    while y < height:
+        if runs[y][1] - runs[y][0] < min_len:
+            y += 1
+            continue
+        y2 = y
+        while y2 + 1 < height and runs[y2 + 1][1] - runs[y2 + 1][0] >= min_len:
+            y2 += 1
+        best = max(range(y, y2 + 1), key=lambda i: runs[i][1] - runs[i][0])
+        lines.append((float(best), runs[best][0], runs[best][1]))
+        y = y2 + 1
+
+    if len(lines) < 2:                                 # no frame possible: stop early (fast)
+        return []
+    hsv = rgb_to_hsv(frame)
+    yellow = highlight_mask(frame, gp["highlight"], hsv)
+    bar = gp.get("bar_colour")
+    bar_mask = highlight_mask(frame, bar, hsv) if bar else None
+    # The feed is right-aligned: a real line is still coloured at the right end of the area.
+    coloured = (hsv[1] >= 0.35) & (hsv[2] >= 0.35)
+    edge_n = max(1, int(width * gp["right_edge_frac"]))
+    bands, used = [], set()
+    for i, (top, left, right) in enumerate(lines):
+        if i in used:
+            continue
+        for j in range(i + 1, len(lines)):
+            bottom, left2, right2 = lines[j]
+            if bottom - top > 1.35 * row_h:
+                break
+            overlap = min(right, right2) - max(left, left2)
+            if j in used or bottom - top < 0.6 * row_h \
+                    or overlap < 0.5 * min(right - left, right2 - left2):
+                continue
+            y0, y1 = max(0, int(top) - 1), min(height, int(bottom) + 2)
+            x0 = max(left, left2)
+            start = yellow[y0:y1, max(0, int(x0 - row_h)):min(width, int(x0 + 1.5 * row_h))]
+            if start.mean() < gp.get("min_start_fill", 0.03):
+                continue
+            if bar_mask is not None and \
+                    bar_mask[y0:y1, x0:min(width, int(x0 + 6 * row_h))].mean() < gp.get("min_bar_fill", 0.12):
+                continue
+            if coloured[y0:y1, -edge_n:].mean() < gp.get("min_edge_colour", 0.15):
+                continue
+            bands.append((int(top), int(bottom), 1))
+            used.update((i, j))
+            break
+    return bands
+
+
 def rows_in_frame(frame, gp: dict, row_h: float) -> list:
-    """The highlighted entries of one picture, for either style ('fill' bar or 'border')."""
+    """The highlighted entries of one picture: style 'fill' bar, 'border' or 'outline'."""
+    if gp.get("style") == "outline":
+        return find_outline_rows(frame, gp, row_h)
     mask = highlight_mask(frame, gp["highlight"])
     finder = find_border_rows if gp.get("style") == "border" else find_rows
     return finder(mask, gp, row_h)
@@ -214,6 +304,7 @@ def counts_to_kill_times(counts, fps: float, start: float = 0.0) -> list:
 def _signature(gp: dict, info: dict) -> str:
     """A fingerprint of the settings + video, used to know if the cache is still valid."""
     payload = {k: gp.get(k) for k in _SIGNATURE_KEYS}
+    payload["measure"] = 2                 # raise this when the way of measuring changes
     payload["video"] = [info["width"], info["height"], round(info["duration"], 1)]
     return hashlib.md5(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
@@ -230,6 +321,7 @@ def detect(video, info: dict, gp: dict, work_dir: Path, log=print,
             log("Using cached kill-feed scan.")
             return data["kills"]
 
+    info = locate(video, info)                       # leave black borders out of every measure
     if gp.get("method") == "name":                   # you taught the app your name (teach.py)
         from . import namefeed
         kills = namefeed.detect(video, info, gp, log=log)
@@ -282,6 +374,7 @@ def _write_debug(debug_dir: Path, smooth, kills: list, stash: dict, fps: float) 
 
 def grab_roi(video, info: dict, gp: dict, time_s: float):
     """One kill-feed picture at a given time (used by the calibrate tool)."""
+    info = locate(video, info)
     for frame in scan_frames(video, info, gp, start=max(0.0, time_s), duration=1.0):
         return frame.copy()
     raise RuntimeError("Could not read a frame at that time.")

@@ -6,11 +6,11 @@ WHY it exists:
     kills into plays, and that rendering produces a proper vertical video.
 HOW it works:
     We build a FAKE 1920x1080 "game" video with ffmpeg: a noisy dark background and coloured
-    boxes that appear in the top-right like kill-feed rows. Known kill times:
+    boxes that appear in the top-right like Valorant kill-feed lines. Known kill times:
         5s, 8s, 10s  (a triple)   and   25s  (a single)
-    Distractors that must NOT count: a dark teal teammate row, a red box on the LEFT of the scan
-    area (not right-aligned), and a full-screen red flash.
-    IMPORTANT: this proves the LOGIC. Real Valorant colours are checked with the calibrate tool.
+    Distractors that must NOT count: a teammate's line (no frame), an enemy's line, a framed
+    box that does not reach the right edge, and a full-screen red flash.
+    IMPORTANT: this proves the LOGIC, with drawn pictures. No game footage is in the project.
     Run:  python -m unittest discover tests -v
 HOW TO IMPROVE:
     Add a test using a short real clip of your own footage (a few seconds) with known kill times.
@@ -32,19 +32,34 @@ from shortsforge.config import load_game_profile
 EXPECTED_KILLS = [5.0, 8.0, 10.0, 25.0]
 
 
+TEAL, RED, PALE, YELLOW = "0x4FB8A0", "0xE0484F", "0xE8F2C8", "0xE6E23C"
+
+
+def box(x, y, w, h, colour, start, end):
+    return (f"drawbox=x={x}:y={y}:w={w}:h={h}:color={colour}:t=fill:"
+            f"enable='between(t,{start},{end})'")
+
+
+def feed_line(y, start, end, killer=TEAL, victim=RED, mine=True, x=1520):
+    """One kill-feed line drawn the Valorant way; YOUR line gets the pale frame, yellow start."""
+    parts = [box(x, y, 260, 40, killer, start, end), box(x + 260, y, 120, 40, victim, start, end)]
+    if mine:
+        parts += [box(x, y, 340, 3, PALE, start, end), box(x, y + 37, 340, 3, PALE, start, end),
+                  box(x, y, 80, 3, YELLOW, start, end), box(x, y + 37, 80, 3, YELLOW, start, end),
+                  box(x, y, 5, 40, YELLOW, start, end)]
+    return parts
+
+
 def make_fake_game(path: Path, seconds: int = 40) -> None:
     """Create the fake gameplay video described in the module notes."""
-    red = "0xFF4655"
-    boxes = [
-        f"drawbox=x=1520:y=60:w=380:h=40:color={red}:t=fill:enable='between(t,5,12)'",
-        f"drawbox=x=1520:y=106:w=380:h=40:color={red}:t=fill:enable='between(t,8,15)'",
-        f"drawbox=x=1520:y=152:w=380:h=40:color={red}:t=fill:enable='between(t,10,17)'",
-        f"drawbox=x=1520:y=60:w=380:h=40:color={red}:t=fill:enable='between(t,25,32)'",
-        # distractors:
-        "drawbox=x=1500:y=250:w=400:h=40:color=0x1f6b5c:t=fill:enable='between(t,14,21)'",
-        f"drawbox=x=1160:y=300:w=340:h=40:color={red}:t=fill:enable='between(t,18,20)'",
-        "drawbox=x=0:y=0:w=1920:h=1080:color=0xFF2030:t=fill:enable='between(t,35,35.5)'",
-    ]
+    boxes = (feed_line(60, 5, 12) + feed_line(106, 8, 15) + feed_line(152, 10, 17)
+             + feed_line(60, 25, 32)
+             # distractors: a teammate's kill, an enemy's kill, a framed menu item that is
+             # not at the right edge, and a full-screen flash
+             + feed_line(250, 14, 21, mine=False)
+             + feed_line(300, 19, 24, killer=RED, victim=TEAL, mine=False)
+             + feed_line(340, 18, 20, x=1170)[:1] + feed_line(340, 18, 20, x=1170)[2:]
+             + [box(0, 0, 1920, 1080, "0xFF2030", 35, 35.5)])
     graph = f"color=c=0x1c2a38:s=1920x1080:r=25:d={seconds},noise=alls=25:allf=t+u," + ",".join(boxes)
     subprocess.run([
         "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", graph,

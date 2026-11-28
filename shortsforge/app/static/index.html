@@ -894,7 +894,7 @@
       $('#calSummary').textContent = r.rows > 0
         ? `Found ${r.rows} kill-feed row${r.rows === 1 ? '' : 's'} at this moment. If that matches what you see, detection fits your game.`
         : 'No kill-feed rows found at this moment. Check that the red box sits on your kill feed and that this second is just after one of your kills.';
-      const captions = ['Whole screen. The red box is the area that is scanned.', 'The scanned area. Green lines mark rows that were found.', 'Matching colour in white. Your kill rows should be white.'];
+      const captions = ['Whole screen. The red box is the area that is scanned.', 'The scanned area. Green lines mark rows that were found.', 'Highlight colour in white. The yellow start of your kill lines should show here.'];
       $('#calImgs').innerHTML = r.images.map((p, i) => `<figure><img alt="" src="${fileUrl(...p.split('/'))}&v=${Date.now()}"><figcaption>${captions[i]}</figcaption></figure>`).join('');
       $('#calOut').hidden = false; $('#calBox').open = true;
     }, 'Checking kill detection');

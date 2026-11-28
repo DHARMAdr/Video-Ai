@@ -18,7 +18,7 @@ HOW TO IMPROVE:
     - Read player names as text (OCR) to also search by a friend's name.
 """
 
-from .. import killfeed, namefeed, teach
+from .. import killfeed, namefeed, picture, teach
 from ..config import load_game_profile
 from . import pictures
 
@@ -75,15 +75,17 @@ def scan_icons(root, video, info: dict, names: list, start: float, end: float, l
     if not items:
         return []
     gp = teach.apply(root, load_game_profile(game), game)
-    roi = gp["roi"]
-    geometry = namefeed.ref_geometry(info, roi)
+    roi, roi_of = gp["roi"], gp.get("roi_of")
+    info = picture.locate(video, info)
+    geometry = namefeed.ref_geometry(info, roi, roi_of)
     templates = {}
     for item in items:
         templates.setdefault(item["name"], []).extend(
             pictures.variants(pictures.load_image(root, item), mirrored=True))
     log("Reading the kill feed for " + ", ".join(sorted(templates)) + " ...")
     tracker = Tracker()
-    frames = namefeed.scan(video, info, roi, SCAN_FPS, start=start, duration=max(0.5, end - start))
+    frames = namefeed.scan(video, info, roi, SCAN_FPS, start=start, duration=max(0.5, end - start),
+                           roi_of=roi_of)
     for index, frame in enumerate(frames):
         t = start + index / SCAN_FPS
         for name, versions in templates.items():

@@ -7,7 +7,8 @@ WHY it exists:
     change: you draw a box around it once (the Teach tab), and we search for that little picture.
 
 HOW it works:
-    1. Every picture is first scaled as if the video were 1080 pixels high, so one saved name
+    1. Every picture is first scaled as if the game picture (without black borders, see
+       picture.py) were 1080 pixels high, so one saved name
        picture works for 720p, 1080p and 1440p recordings of the same HUD.
     2. ffmpeg crops the kill-feed area a few times per second.
     3. OpenCV's matchTemplate gives, for every position, how much it looks like your name (0-1).
@@ -28,22 +29,27 @@ import subprocess
 
 import numpy as np
 
-from .killfeed import roi_box
+from .picture import area, picture_of
 
 REF_HEIGHT = 1080                     # all name pictures are measured at this video height
 
 
-def ref_geometry(info: dict, roi) -> dict:
-    """Where the kill-feed area is, in source pixels and in '1080p-high' pixels."""
-    x, y, w, h = roi_box(info["width"], info["height"], roi)
-    k = REF_HEIGHT / info["height"]
+def ref_geometry(info: dict, roi, roi_of=None) -> dict:
+    """Where the kill-feed area is, in source pixels and in '1080p-high' pixels.
+
+    "frame_w" is the right edge of the GAME PICTURE (not of any black border beside it),
+    because that is the edge the kill feed is lined up with.
+    """
+    x, y, w, h = area(info, {"roi": roi, "roi_of": roi_of})
+    px, _, pw, ph = picture_of(info)
+    k = REF_HEIGHT / ph
     return {"crop": (x, y, w, h), "w": int(round(w * k)) // 2 * 2, "h": int(round(h * k)) // 2 * 2,
-            "x0": x * k, "y0": y * k, "frame_w": info["width"] * k}
+            "x0": x * k, "y0": y * k, "frame_w": (px + pw) * k, "k": k}
 
 
-def scan(video, info: dict, roi, fps: float, start: float = 0.0, duration=None):
+def scan(video, info: dict, roi, fps: float, start: float = 0.0, duration=None, roi_of=None):
     """Yield grey pictures of the kill-feed area at 1080p scale."""
-    g = ref_geometry(info, roi)
+    g = ref_geometry(info, roi, roi_of)
     x, y, w, h = g["crop"]
     cmd = ["ffmpeg", "-v", "error", "-nostdin"]
     if start > 0:
@@ -164,7 +170,7 @@ def line_times(frames, template, gp: dict, geometry: dict, fps: float, start: fl
 def detect(video, info: dict, gp: dict, log=print) -> list:
     """Scan the whole video; return the times of your kills."""
     template = load_template(gp["name_template"])
-    geometry = ref_geometry(info, gp["roi"])
+    geometry = ref_geometry(info, gp["roi"], gp.get("roi_of"))
     fps = gp.get("name_fps", 4)
     expected = max(1, int(info["duration"] * fps))
     log("Looking for your name in the kill feed ...")
@@ -172,7 +178,7 @@ def detect(video, info: dict, gp: dict, log=print) -> list:
 
     def watched():                       # the same pictures, with a progress message
         report = 0.1
-        for i, frame in enumerate(scan(video, info, gp["roi"], fps)):
+        for i, frame in enumerate(scan(video, info, gp["roi"], fps, roi_of=gp.get("roi_of"))):
             seen[0] += 1
             yield frame
             if i / expected >= report:

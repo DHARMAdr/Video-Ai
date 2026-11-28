@@ -3,7 +3,7 @@
 > One file with everything: plan, guide, how it works, tests and history.
 > To continue later, give this file and the repo https://github.com/DHARMAdr/Video-Ai to Claude (see Part 7).
 
-Current version: **0.11.0** (background removal, tracking, text to speech, more editor tools, keyless search) | Last updated: **2026-11-28**
+Current version: **0.12.0** (Valorant kill finding rebuilt on real footage, black borders handled) | Last updated: **2026-11-29**
 
 **Contents:** 1 Overview - 2 Project plan - 3 User guide - 4 How it is built - 5 Test status - 6 History - 7 Resume prompt
 
@@ -45,7 +45,7 @@ local LLM (Ollama) can give a second opinion on clips.
 A free, private Windows app that turns your long videos into good vertical shorts, finds the moment you ask for,
 lets you finish the edit by hand, and has an assistant that can do the same by chat or voice.
 
-### How we know it works (targets, **none measured on your footage yet**)
+### How we know it works (targets; first real Valorant measurements are in Part 5)
 | Area | Target |
 |---|---|
 | Kill finding | at least 9 of 10 of your kills found, at most 1 wrong in 10 |
@@ -65,7 +65,7 @@ lets you finish the edit by hand, and has an assistant that can do the same by c
 | 5 | Manual editor, then timeline with layers, keyframes, shortcuts | Done (v0.8.0, v0.9.0) |
 | 6 | Find a described moment | Done (v0.9.0) |
 | 7 | Topic-aware clips, speaker-following crop, film strips, waveforms, multi-select | Done (v0.10.0) |
-| **8** | **Try on your real videos and tune** (started: one real PUBG feed) | **Next, most important** |
+| **8** | **Try on your real videos and tune** (started: one PUBG feed, two Valorant videos) | **Next, most important** |
 | 9 | Speed: graphics card for speech and video export; progress bar; cancel button | Planned |
 | 10 | Editor depth: groups, compound clips, curve speed, match cut, masks, blend modes, ready-made looks | Done (v0.11.0); music ducking still planned |
 | 11 | Smarter vision: better face detector, two-person split screen, headshot/clutch/ace detection, more games | Planned |
@@ -89,8 +89,8 @@ Phases 11-13: chosen by what you miss most after using phases 8-10.
 | No Windows warning on install | A paid code-signing certificate |
 
 ### What is needed from you (no extra access to your accounts or PC is needed)
-1. **A gameplay recording of a few minutes**, or full-size screenshots of the kill feed, with the times and agents
-   of the real kills. This limits accuracy the most.
+1. **A recording of YOUR OWN game at full quality (1080p)**, a few minutes with some kills, shared through a GitHub
+   release as before. Say your in-game name. This limits accuracy the most.
 2. **A short talking video with two people**, to check the speaker-following crop.
 3. **Run the app and report:** Settings > Troubleshoot > Make a report, plus screenshots of anything wrong.
 4. Optional: a free Tavily key (below). Type it only into the app, never into a chat.
@@ -149,8 +149,13 @@ keep this file current; push to main, build the Windows app, report honestly wha
 - Errors are written to `Documents\ShortsForge\app.log`.
 - Talking videos with **auto** or **face** framing move the crop to the person whose mouth is moving.
 
-### Make Valorant kills work (once)
-**If it says no kills (do this once)**
+### Make Valorant kills work
+**Normally nothing to set up (v0.12.0):** the app looks for the thin pale frame with a yellow start that Valorant
+puts around YOUR kill line. This needs a reasonably sharp video. Low-quality streams (about 480p) are too faint for
+it: teach your name instead (below). While you watch a teammate after dying, their kills can be framed the same way
+and counted.
+
+**If it says no kills, or the video is low quality (do this once)**
 1. **Teach** tab > Browse your gameplay video > Load.
 2. Pause where YOUR kill is in the kill feed > **Draw my name box** around your name only.
 3. Go to 4 or more of your kills and press **Mark a kill here** each time.
@@ -310,14 +315,14 @@ ranks them and renders vertical shorts with **DOUBLE KILL / TRIPLE KILL popups**
 Quick start: drag a recording onto **`make_valorant.bat`**. Results: `output\<name>\clips\`, and
 `report.md` lists every kill time found.
 
-**Do this ONCE first (2 minutes) - calibrate on your own footage.** Kill-feed position/colour depends on
-your resolution, HUD and colour settings, and I could not test on real Valorant footage here.
+**Check it on your own footage (2 minutes).** The kill feed's look depends on video quality, HUD and colour
+settings. The built-in rule has been tried on only two real videos (Part 5).
 1. Find a moment just after you got a kill (kill feed showing your row). Note the second, e.g. 123.
 2. `python -m shortsforge calibrate "game.mp4" --time 123`
 3. Open `output\_calibrate\full_frame.png` (red box must sit on the kill feed), `mask.png` (white = what the
    detector thinks is a "my kill" row) and read the printed "rows detected" number.
 4. Red box wrong? add `--roi x0,y0,x1,y1` (fractions, e.g. `0.60,0.03,1.0,0.45`) and repeat.
-   Mask empty/wrong? copy the printed suggested `highlight` JSON into `my_valorant.json` and add
+   Mask empty/wrong? copy the printed suggested JSON into `my_valorant.json` and add
    `--game-profile my_valorant.json` to all commands.
 5. Check the whole video: `python -m shortsforge kills "game.mp4" --debug` lists every kill and saves a
    picture per kill in `output\<name>\debug\` (green lines = rows found). Compare with what really happened.
@@ -338,9 +343,10 @@ Layouts: `center` zooms on the crosshair area (loses the sides/kill feed), `blur
 timings, score table). Scoring: base by kills (1K=30, 2K=55, 3K=72, 4K=88, ACE=100) + up to +10 for a fast
 chain + up to +10 for loud audio.
 
-How detection works: ffmpeg samples only the kill-feed area 8x per second; pixels with the highlight
-colour are found; wide bars touching the right edge = kill-feed rows; every time the row count goes up =
-one kill. Fake red flashes, left-side boxes and teammate rows are rejected (covered by tests).
+How detection works: ffmpeg samples only the kill-feed area 8x per second (inside the game picture, ignoring black
+borders); a thin pale frame with a yellow start, on a team-coloured line reaching the right edge, = one of your
+kill lines; every time the number of lines goes up = one kill. Flashes, enemy and teammate lines are rejected
+(covered by drawn tests).
 
 Known limits of game mode: colours/area are best guesses until calibrated; a feed row vanishing in the same
 1/8 s that another appears can hide one kill; deaths/assists may be highlighted too in some HUD settings
@@ -444,6 +450,8 @@ Newer parts: `topics.py` (topic changes), `follow.py` (moving crop), `find/` (fi
 | `shortsforge/app/findapi.py`, `app/static/find.js` | NEW v0.9.0: the Find screen |
 | `shortsforge/editor_layers.py` | NEW v0.9.0: overlays, stickers, green screen, keyframes, extra sounds |
 | `tests/test_find.py` | NEW v0.9.0: finder tests on a drawn game video, safety tests |
+| `shortsforge/picture.py` | NEW v0.12.0: finds the game picture inside black borders; all kill-feed measures use it |
+| `tests/test_picture.py` | NEW v0.12.0: borders, and kills in a drawn vertical video |
 | `shortsforge/matting.py`, `tracking.py`, `tts.py` | NEW v0.11.0: background removal, motion tracking, text to speech |
 | `shortsforge/editor_extras.py`, `app/editortools.py` | NEW v0.11.0: curve speed, masks, blend modes, match cut, compound clips |
 | `shortsforge/app/localsearch/` | NEW v0.11.0: built-in web search (query, sources, rank, engine) |
@@ -505,6 +513,19 @@ macOS/Linux: `bash install_mac_linux.sh` (install ffmpeg with brew / apt first).
 ---
 
 ## Part 5. Test status
+
+v0.12.0 (Linux): all 141 automatic tests pass. **First real Valorant footage** (two videos you shared, kills labelled by eye, not stored in the project):
+| Video | Method | Before | Now |
+|---|---|---|---|
+| 10.7 s vertical Short (an ACE, 5 kills) | built-in rule, nothing taught | 0 found (old red rule, same cause as on the stream) | 5 of 5, no false ones |
+| 28 min stream, 768x480 with black borders (7 kills) | built-in rule | 0 of 7 | 0 of 7: the frame is too faint |
+| same stream | name taught from the video | 7 of 7, 9 deaths counted as kills | 7 of 7, 2 deaths counted |
+
+Read this with care: the new rule was **designed on these two videos**, so it is not an independent test. The Short is
+very short. The name box and 4 marks came from the stream being scored. Nothing is measured on your own recordings or
+on 1080p. The two remaining false ones happen because 7-pixel-high text lets another name look like yours.
+The built-in rule raised no false kill anywhere in the 28 minutes, and took about 90 seconds on that video here
+(processor only).
 
 v0.11.0 (Linux, FFmpeg 8.1, OpenCV 4.14): all 136 automatic tests pass; a simulated browser session passed 68 checks including the new
 editor tools, with no script errors. Background removal was checked on one sample photo and in render tests; tracking
@@ -653,6 +674,12 @@ on your PC, send the error text to Claude together with this file.
   speech, and our own search in place of Tavily. New: those tools; curve speed, masks, blend modes, match cut, groups,
   compound clips, new effects, ready-made looks; built-in web search; kill-feed lines followed by their contents.
   Fixed: a kill was missed when one feed line replaced another; Wikipedia refused searches that posed as a browser.
+
+- **2026-11-29, v0.12.0** - Requested: use real Valorant videos to improve finding kills. Causes found: (1) the built-in
+  rule looked for red rows, but red lines are the ENEMY's kills; yours have a thin pale frame with a yellow start;
+  (2) black borders threw off the feed area, row size and "is this name the victim" test. New: frame reader (style
+  "outline"), `picture.py`, a "valorant frame" choice in Teach. Custom game profiles that only set `highlight` should
+  now also set `"style": "fill"`.
 
 *(Add a new line here every time something changes.)*
 

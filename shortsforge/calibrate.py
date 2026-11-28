@@ -35,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import ingest, killfeed
+from . import ingest, killfeed, picture
 from .config import load_game_profile
 from .imgio import draw_hlines, enlarge, write_png
 
@@ -99,16 +99,19 @@ def calibrate(video: str, time_s: float, game: str = "valorant", game_profile_pa
               roi=None, out_dir: str = "output/_calibrate", log=print) -> dict:
     """Write the debug pictures, print what was found, and return the numbers."""
     gp = load_game_profile(game, game_profile_path, {"roi": roi} if roi else None)
-    info = ingest.probe(Path(video))
+    info = picture.locate(video, ingest.probe(Path(video)))
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     full = _full_frame(video, info, time_s)
-    write_png(out / "full_frame.png", _draw_roi_box(full, gp["roi"]))
+    x, y, w, h = picture.area(info, gp)              # inside the game picture, not the borders
+    shown = (x / info["width"], y / info["height"],
+             (x + w) / info["width"], (y + h) / info["height"])
+    write_png(out / "full_frame.png", _draw_roi_box(full, shown))
 
     roi_img = killfeed.grab_roi(video, info, gp, time_s)
     mask = killfeed.highlight_mask(roi_img, gp["highlight"])
-    bands = killfeed.find_rows(mask, gp, killfeed.row_height_scaled(info, gp))
+    bands = killfeed.rows_in_frame(roi_img, gp, killfeed.row_height_scaled(info, gp))
 
     marked = roi_img.copy()
     for y0, y1, _ in bands:
@@ -128,6 +131,7 @@ def calibrate(video: str, time_s: float, game: str = "valorant", game_profile_pa
         for s in suggestions:
             log(f"  {s['hue_bucket']}: {s['share_of_area']} of area, average RGB {s['average_rgb']}")
         log("Suggested file my_valorant.json for the FIRST colour (edit if it is not the right one):")
-        log(json.dumps({"highlight": suggestions[0]["suggested_highlight"]}, indent=2))
+        log(json.dumps({"style": "fill", "highlight": suggestions[0]["suggested_highlight"]},
+                       indent=2))
     log(f"Pictures saved in: {out.resolve()}")
     return {"rows": rows, "suggestions": suggestions}

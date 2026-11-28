@@ -7,11 +7,18 @@
   "scan_height": 320,
   "row_height_ref": 40,
 
+  "style": "outline",
   "highlight": {
-    "hue_ranges": [[340, 360], [0, 20]],
-    "min_saturation": 0.40,
-    "min_value": 0.40
+    "hue_ranges": [[35, 72]],
+    "min_saturation": 0.25,
+    "min_value": 0.45
   },
+  "bar_colour": {
+    "hue_ranges": [[140, 190]],
+    "min_saturation": 0.35,
+    "min_value": 0.35
+  },
+  "min_start_fill": 0.03,
 
   "min_row_fill": 0.25,
   "right_edge_frac": 0.12,

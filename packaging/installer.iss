@@ -8,7 +8,7 @@
 
 #define AppName "ShortsForge"
 #ifndef AppVersion
-  #define AppVersion "0.11.0"
+  #define AppVersion "0.12.0"
 #endif
 
 [Setup]
