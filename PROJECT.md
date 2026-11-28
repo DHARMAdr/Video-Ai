@@ -527,6 +527,8 @@ on 1080p. The two remaining false ones happen because 7-pixel-high text lets ano
 The built-in rule raised no false kill anywhere in the 28 minutes, and took about 90 seconds on that video here
 (processor only).
 
+Windows build run 46190137668 is green: 141 tests ran, OK with 3 skipped; the packed app passed its self-test.
+
 v0.11.0 (Linux, FFmpeg 8.1, OpenCV 4.14): all 136 automatic tests pass; a simulated browser session passed 68 checks including the new
 editor tools, with no script errors. Background removal was checked on one sample photo and in render tests; tracking
 on drawn moving squares; text to speech with a Linux voice. **Kill finding on a real PUBG feed** (41 s from the
