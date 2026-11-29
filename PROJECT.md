@@ -132,6 +132,103 @@ keep this file current; push to main, build the Windows app, report honestly wha
 
 ---
 
+## Part 2b. Plan v0.13 to v0.16 (from the user's note of 2026-11-29)
+
+Facts found in the code at v0.12.0 (checked before planning, so nothing is rebuilt that already exists):
+the editor already has multi-track timeline, "Add video on top" overlay, text, captions, sound, text to speech,
+keyframes, masks, blend modes, speed curves, tracking, aspect / fit / resolution / fps boxes, ~60 shortcuts;
+the assistant has 25+ tools (clips, find scene, web search, read page, options, teach kills). The built-in
+model in the app is **Qwen3.5 (9B / 4B)**, not Gemma. So the real gaps are below.
+
+### A. What was asked, what is wrong, how it is fixed
+
+| # | Your request | Cause / current state | Fix (release) | If it cannot be done fully |
+|---|---|---|---|---|
+| 1 | Download button does nothing | The button is a plain web link (`<a download>`). The Windows window (WebView2) ignores it for local files | **Save to your PC**: server copies the clip(s) to `Videos\ShortsForge\` (unique names), shows "Saved to ..." and opens Explorer on it. "Save all" button. "Save as..." uses a real Windows save dialog. Phone/browser keeps normal download (v0.13) | none |
+| 2 | Combine all shorts into one, editable | Only the editor can join pieces; no one-click compilation | **Combine all** button in Clips + chat command "combine all my shorts". Options: order (made / best first), transition (none, fade, crossfade), gap. Result is an **editable editor project** (each short is a piece; split, trim, add overlays, export) and can be exported at once (v0.13) | Very long compilations (>10 min) render slowly on CPU; progress shown |
+| 3 | Shorts quality too low, zoomed-in, cannot change resolution | A 16:9 picture cropped to 9:16 keeps only 32% of the pixels (1080p source gives 608x1080), then is enlarged to 1080x1920 = soft. Size is fixed at 1080x1920, no manual zoom | See section B (v0.13) | AI upscaling is optional and slower; a low-quality source cannot be made truly sharp |
+| 4 | Assistant must control everything, also by voice | Assistant edits clips/options but cannot drive the editor timeline | **Editor control tools** + shared timeline operations (v0.14). Voice: existing local Whisper mic becomes push-to-talk with a "hands-free" toggle | Browser speech recognition may not exist in the Windows window, so Whisper (on this PC) is used. It needs ~2 s per phrase |
+| 5 | Studio like CapCut: icons, tooltips, shortcuts, overlay video | Text buttons instead of icons, 1 tooltip, shortcut keys differ from CapCut. Overlay exists but is hard to find / not obvious | **CapCut-style studio** (v0.15), see section D | 100% identical is not possible: CapCut's effects, templates, music, stickers and cloud AI are theirs. We match layout, workflow, icons style and shortcuts, and supply our own effects |
+| 6 | Self-improving algorithm | Nothing like it exists yet | **Forge Skills + gap loop** (v0.16), see section E | A compiled app cannot safely rewrite its own code. Alternatives in E |
+| 7 | Use the internet when it cannot do something | web_search / read_page exist | Add a "how-to research" step that reads docs (for example ffmpeg filters), proposes a recipe, tests it on a copy (v0.16) | Needs internet and a search key (you handle Tavily); local search is the fallback |
+
+### B. Quality and resolution (v0.13)
+
+1. **Output shape** per project and per clip: 9:16, 1:1, 4:5, 16:9, or Original.
+2. **Resolution** (long side): 720, 1080, 1440, 2160 (4K), or **Native** (never enlarge). Frame rate 24/30/60.
+3. **Fit modes**: *Fill* (crop, current), *Fit* (whole picture, blurred background), *Fit, black bars*, *Fit, own colour*.
+   Default: Fit for gameplay and wide scenes, Fill + face follow for one speaker, with a warning
+   "this enlarges the picture 1.8x, choose Fit for a sharper result" when the enlargement is above 1.3x.
+4. **Manual zoom and position** per clip (sliders in Clips and in the editor): zoom 100-300%, move left/right/up/down,
+   live preview, then Export again.
+5. **Encoding**: CRF 16, preset slow, Lanczos scaling, high bitrate floor, original frame rate kept, no double
+   re-encode when only cutting.
+6. **Optional AI upscale** (Real-ESRGAN, runs on your RTX 5060 Ti via Vulkan): later alternative (v0.13b). Needs a
+   ~100 MB model downloaded by the build.
+
+### C. Assistant editor control (v0.14): one tool set, same data the screen uses
+
+New Python module `timeline_ops.py` (the same timeline data as `editor.js`) so the assistant, the chat rules and
+the screen all edit one thing. Tools: `editor_new(from_clips | video)`, `editor_cut_range(start,end)` (for example
+"crop from 2:00 to 6:00"), `editor_split(at)`, `editor_delete(piece | range)`, `editor_move`, `editor_speed`,
+`editor_add_text(text,start,end,style,position)`, `editor_add_captions`, `editor_add_effect(name,amount)`,
+`editor_add_overlay(video|picture,start,end,position,size)`, `editor_add_music`, `editor_transition`,
+`editor_set_format(shape,resolution,fit,fps)`, `editor_zoom(clip,zoom,x,y)`, `editor_undo/redo`, `editor_state`
+(reads the project back so the AI never guesses), `editor_export`, `save_clip_to_pc`, `combine_all`.
+Rules in `router.py` for the common spoken phrases (works offline, no AI): "cut from 2 minutes to 6 minutes",
+"add the title X at the top", "put captions on", "zoom clip 3 to 150%", "make it 1080p", "combine all shorts",
+"save all to my PC". The AI model handles unusual phrasing through the same tools. Every command is shown as a
+chip, can be undone with Ctrl+Z, and destructive ones (delete, overwrite) ask first.
+
+### D. CapCut-style studio (v0.15)
+
+Research (CapCut's own pages and third-party shortcut lists, 2026-11-29): panels Media, Audio, Text, Stickers,
+Effects, Transitions, Captions, Filters, Adjustment; player; right-hand Video / Audio / Speed / Animation /
+Adjust tabs; multi-track timeline with lock / hide / mute per track; keyframes; masks; chroma key; auto reframe;
+background removal; speed curves; voice changer; text to speech; export with resolution, frame rate, codec, bitrate.
+What we build: left tabbed media / effects panels with previews, centre player, right inspector tabs, track headers
+with icons, timeline zoom slider, many overlay tracks, drag a file onto the timeline to add it.
+**Icons**: one inline icon set (Lucide, ISC licence, free to bundle), 16-18 px, no word-only buttons.
+**Tooltips**: every button shows name + shortcut after 0.4 s (and works on keyboard focus).
+**Shortcuts**: a "CapCut" preset and our current preset, switchable in Settings. Third-party lists disagree on some
+keys, so the preset follows the ones that agree: Space, J/K/L, Ctrl+B split, Ctrl+D duplicate, Ctrl+T text,
+Ctrl+Shift+E export, Ctrl+S save, Ctrl+0 fit, Alt+Left/Right nudge, Ctrl+Up/Down move track, Alt+K/J/L keyframes,
+M mute. Do not copy CapCut's logo, name, stock effects or music.
+
+### E. Self-improving assistant (v0.16): what is real and safe
+
+Request: "when it cannot do something, it should understand the intent and improve itself".
+A compiled Windows app cannot rewrite its own program, and running code that a model wrote on the fly is a
+security risk. So the loop works at three safe levels:
+1. **Plan, try, check.** The AI plans steps with the tools it has, runs them, then checks the result with
+   `editor_state` (did the cut really happen?). If a step fails it retries with different tools or settings.
+2. **Skills (recipes).** If no tool does the job, the AI composes a *recipe* from existing safe operations
+   (cut, overlay, effect, speed, text, ffmpeg filters from an allow-list), runs it on a **copy**, shows a preview
+   and, when you approve, saves it as `Documents\ShortsForge\skills\<name>.json`. Next time the rule router can
+   use it instantly. Also stores new phrasings you confirm ("learned phrases").
+3. **Gap report.** If even a recipe is impossible, it writes `_gaps.jsonl` and a ready-to-paste improvement request
+   (what you asked, what failed, the log). You paste it to Claude, who adds the real code in the next version.
+Alternatives if you want more: (B) sandboxed Python plugins in a `plugins` folder that you approve one by one;
+(C) automatic GitHub issue with your token. Not planned: letting the app rewrite itself.
+
+### F. Order of work and how tokens are saved
+
+v0.13 (download, combine, quality) then v0.14 (assistant editor control + voice) then v0.15 (studio look)
+then v0.16 (skills + gap loop + how-to research). One Windows build per version (about 17 minutes).
+Saving effort: read code with grep and small ranges (not whole files), one shared operations module, tests added
+with each feature, screenshots only for screens that changed, one PROJECT.md update per version.
+
+### G. What is needed from you (decide once, so there is no waiting)
+
+1. Approve the order, or move an item first.
+2. Upload one **sample** to a GitHub release (tag `Sample2`): the original long video, the low-quality short made
+   from it, and one or two screenshots of the CapCut layout you like (your own screen).
+3. OK to bundle the Lucide icons and (later) the Real-ESRGAN model (about 100 MB, downloaded by the build).
+4. Self-improvement level: A (recipes + gap report, recommended), plus B (approved plugins) if you want it.
+5. Default for gameplay: Fit with blurred background (recommended) or Fill.
+6. Shortcut preset default: CapCut (recommended) or current.
+7. Tavily: you handle it (noted). Without a key the built-in search still runs.
+
 ## Part 3. User guide
 
 ### Install or update
