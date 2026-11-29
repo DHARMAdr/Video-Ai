@@ -197,6 +197,13 @@ TOOLS += [
           {"video": _STR, "times": {"type": "array", "items": {"type": "number"}}}, ["video", "times"]),
     _tool("teach_status", "What the app has learned about the user's kill feed."),
     _tool("open_folder", "Open a project's folder on the PC.", {"project": _STR}, ["project"]),
+    _tool("save_to_pc", "Copy finished clips of a project into the PC's Videos\\ShortsForge folder "
+          "and open it. Leave clip_numbers empty to save all clips.",
+          {"project": _STR, "clip_numbers": {"type": "array", "items": {"type": "integer"}}}, ["project"]),
+    _tool("combine_all", "Join all shorts of a project into ONE video. The result is also kept as an "
+          "editable draft in the editor.",
+          {"project": _STR, "order": {"type": "string", "description": "made or best"},
+           "transition": {"type": "string", "description": "none, fade, dissolve ..."}}, ["project"]),
     _tool("troubleshoot", "Read the app's troubleshooting report (versions, graphics card, last errors)."),
     _tool("find_scene", "Search inside a video for a described moment (a kill on a certain character, "
           "something said, a scene). The results appear on the Find screen where the user cuts clips.",
@@ -226,7 +233,7 @@ TOOLS.append({"name": "write_post_texts",
 # Not allowed after reading web pages in the same message (a page could try to give orders).
 CHANGING_TOOLS = {"make_shorts", "trim_clip", "add_clip", "remember_note", "write_post_texts",
                   "edit_clips", "delete_clip", "restore_clip", "learn_kills", "set_options",
-                  "open_folder", "find_scene"}
+                  "open_folder", "find_scene", "save_to_pc", "combine_all"}
 MAX_SEARCHES = 3
 
 
@@ -322,6 +329,28 @@ class ToolBox:
         server._open_in_explorer(self._project(project))
         return {"done": True}
 
+    def t_save_to_pc(self, project, clip_numbers=None):
+        from .. import savepc
+        from . import server
+        if self.remote:
+            raise ValueError("Saving to the PC can only be done on the computer itself.")
+        done = savepc.save_clips(self._project(project), clip_numbers or None)
+        try:
+            server._open_in_explorer(Path(done["folder"]))
+        except Exception:
+            pass                                   # the files are saved even if Explorer did not open
+        return done
+
+    def t_combine_all(self, project, order="made", transition="fade"):
+        from . import server
+        self._project(project)
+        if self._busy():
+            return {"started": False, "error": "Another task is still running."}
+        job = self.state.jobs.start("combine", server.make_combine_job(
+            self.state, {"project": project, "order": order, "transition": transition}))
+        self.started_jobs.append(job.id)
+        return {"started": True, "job_id": job.id}
+
     def t_troubleshoot(self):
         from . import report
         if self.remote:
@@ -384,6 +413,8 @@ class ToolBox:
         "learn_kills": lambda a, r: "Started learning your kills" if r.get("started") else "Could not learn",
         "teach_status": lambda a, r: "Checked what was learned",
         "open_folder": lambda a, r: "Opened the folder",
+        "save_to_pc": lambda a, r: (f"Saved {r['count']} video(s) to the PC" if "count" in r else "Could not save"),
+        "combine_all": lambda a, r: "Started joining the shorts" if r.get("started") else "Could not combine",
         "troubleshoot": lambda a, r: "Read the troubleshooting report",
         "read_page": lambda a, r: ("Read a web page" if "text" in r else "Could not read the page"),
         "find_scene": lambda a, r: ("Started searching the video" if r.get("started")

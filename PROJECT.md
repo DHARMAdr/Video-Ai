@@ -611,6 +611,8 @@ macOS/Linux: `bash install_mac_linux.sh` (install ffmpeg with brew / apt first).
 
 ## Part 5. Test status
 
+v0.13.0: 10 new tests (tests/test_v013.py) pass; older suites: 150 of 151 pass here; the one error is the OpenCV 5 face-detector file missing in this sandbox (the app pins OpenCV below 5). The 2 size failures it showed were a real bug (fixed: size = short side).
+
 v0.12.0 (Linux): all 141 automatic tests pass. **First real Valorant footage** (two videos you shared, kills labelled by eye, not stored in the project):
 | Video | Method | Before | Now |
 |---|---|---|---|
@@ -779,6 +781,16 @@ on your PC, send the error text to Claude together with this file.
   (2) black borders threw off the feed area, row size and "is this name the victim" test. New: frame reader (style
   "outline"), `picture.py`, a "valorant frame" choice in Teach. Custom game profiles that only set `highlight` should
   now also set `"style": "fill"`.
+
+- **2026-11-29, v0.13.0** - Requested: Download button did nothing; one editable video from all shorts; sharper shorts
+  with manual zoom, other sizes and shapes. Causes: WebView2 ignores `<a download>`; a 16:9 to 9:16 crop keeps about a
+  third of the pixels and was then enlarged to a fixed 1080x1920. New: `savepc.py` (copies to Videos\\ShortsForge and
+  opens it; routes `/api/save`), `combine.py` (editable timeline + render; `/api/combine`), output model in
+  `reframe.py` (shape 9:16/1:1/4:5/16:9, size 480-2160 or Native, fit auto/face/center/blur/black/colour, quality,
+  fps), per-clip zoom 1-4x, pan and fit with a "enlarged Nx, may look soft" warning, `/api/reexport_all`, editor
+  sizes up to 4K and 24/25/50 fps, captions follow the picture shape, Forge commands "save clip 2 to my PC" and
+  "combine all my shorts". Tests: `tests/test_v013.py` (10, includes real ffmpeg renders). Not tested by me: the
+  Windows window (save button, Explorer opening) until the build is run on your PC.
 
 *(Add a new line here every time something changes.)*
 

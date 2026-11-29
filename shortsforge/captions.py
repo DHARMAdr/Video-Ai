@@ -37,20 +37,24 @@ def _clean(text: str, upper: bool) -> str:
 
 
 def build_ass(words: list, clip_start: float, clip_end: float,
-              hook_title, style: dict, extra_events=None) -> str:
-    """Return the full text of an .ass file for one short."""
+              hook_title, style: dict, extra_events=None, play_h: int = 1920) -> str:
+    """Return the full text of an .ass file for one short.
+
+    play_h: height of the 1080-wide "paper" the text is placed on (1920 = 9:16). For other shapes
+    the window passes 1080 * height / width, and the text scales to the real picture.
+    """
     size = style["font_size"]
     highlight = "&H00" + style["highlight_color_bgr"] + "&"   # ASS colour order is BGR
     header = (
-        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n"
+        f"[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: {play_h}\nWrapStyle: 0\n\n"
         "[V4+ Styles]\n"
         "Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,"
         "Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,"
         "Alignment,MarginL,MarginR,MarginV,Encoding\n"
         f"Style: Cap,{style['font']},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
-        f"-1,0,0,0,100,100,0,0,1,7,2,2,60,60,{style['margin_bottom']},1\n"
+        f"-1,0,0,0,100,100,0,0,1,7,2,2,60,60,{int(style['margin_bottom'] * play_h / 1920)},1\n"
         f"Style: Hook,{style['font']},{int(size * 0.75)},&H00FFFFFF,&H00FFFFFF,&H00000000,"
-        "&H80000000,-1,0,0,0,100,100,0,0,1,6,2,8,80,80,260,1\n"
+        f"&H80000000,-1,0,0,0,100,100,0,0,1,6,2,8,80,80,{int(260 * play_h / 1920)},1\n"
         f"Style: Kill,{style['font']},{int(size * 1.45)},&H00FFFFFF,&H00FFFFFF,&H005546FF,"
         "&H80000000,-1,0,0,0,100,100,2,0,1,9,3,5,60,60,0,1\n\n"
         "[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n"

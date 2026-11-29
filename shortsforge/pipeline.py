@@ -61,8 +61,11 @@ def _open_source(source: str, out_root: str, log):
 def run(source: str, out_root: str = "output", count: int = 5, model: str = "small",
         reframe_mode: str = "auto", with_captions: bool = True, hook_title: bool = True,
         llm_model=None, profile_path=None, language=None, dry_run: bool = False,
-        transcript_file=None, log=print) -> dict:
-    """Run the whole pipeline. Returns a dict with the chosen clips."""
+        transcript_file=None, output=None, log=print) -> dict:
+    """Run the whole pipeline. Returns a dict with the chosen clips.
+
+    output: shape / size / fit / quality of the finished shorts (see reframe.clean_output).
+    """
     profile = load_profile(profile_path)
 
     # ---- 1. ingest ---------------------------------------------------------
@@ -117,6 +120,7 @@ def run(source: str, out_root: str = "output", count: int = 5, model: str = "sma
     # ---- 8. render ---------------------------------------------------------
     meta = {"mode": "talk", "video": str(Path(video).resolve()), "duration": info["duration"],
             "reframe": reframe_mode, "captions": with_captions, "hook_title": hook_title,
+            "output": reframe.clean_output(output),
             "words_file": str(work / "transcript.json")}
     if transcript_file:     # keep the transcript inside the project so re-exports can use it
         (work / "transcript.json").write_text(json.dumps(transcript), encoding="utf-8")
@@ -210,7 +214,7 @@ def run_game(source: str, game: str = "valorant", out_root: str = "output", coun
              hook_title: bool = True, speech_captions: bool = False, model: str = "small",
              language=None, transcript_file=None, game_profile_path=None, overrides=None,
              dry_run: bool = False, debug: bool = False, fallback: bool = True,
-             log=print) -> dict:
+             output=None, log=print) -> dict:
     """Run game mode. Returns {'project': folder, 'shorts': [...], 'kills': [...], 'note': ''}.
 
     fallback: when no kill can be confirmed, still make shorts of the most exciting moments
@@ -271,6 +275,7 @@ def run_game(source: str, game: str = "valorant", out_root: str = "output", coun
     meta = {"mode": "game", "game": game, "video": str(Path(video).resolve()),
             "duration": info["duration"], "layout": layout, "facecam": facecam,
             "with_popups": with_popups, "hook_title": hook_title, "popup": gp["popup"],
+            "output": reframe.clean_output(output),
             "words_file": str(work / "transcript.json") if speech_captions else None}
     if speech_captions and transcript_file:
         (work / "transcript.json").write_text(json.dumps(transcript), encoding="utf-8")
@@ -334,35 +339,59 @@ def _render_short(meta: dict, info: dict, profile: dict, project: Path, entry: d
     out_file = clips_dir / entry["file"]
     ass_path = clips_dir / (Path(entry["file"]).stem + ".ass")
 
+    # ---- how the finished picture should look (v0.13): shape, size, fit, hand zoom, quality ----
+    out = meta.get("output") or reframe.clean_output({})        # older projects: 9:16, 1080, auto
+    frame = {**{k: out.get(k) for k in ("zoom", "pan_x", "pan_y")}, **(entry.get("frame") or {})}
+    fit = frame.get("fit") or out.get("fit", "auto")
+    zoom = frame.get("zoom") or 1.0
+    pan = (frame.get("pan_x") or 0.0, frame.get("pan_y") or 0.0)
+    colour = out.get("color", "000000")
+    w, h = info["width"], info["height"]
+
     if meta["mode"] == "game":
-        vf = reframe.build_game_filter(meta["layout"], info["width"], info["height"],
-                                       meta.get("facecam"))
+        fit_game = None if fit == "auto" else fit
+        crops = meta["layout"] in ("center", "stack") if fit_game is None else fit_game in ("face", "center")
+        canvas = reframe.canvas_for(out["aspect"], out["size"], w, h, crops)
+        vf = reframe.build_game_filter(meta["layout"], w, h, meta.get("facecam"), canvas, zoom, pan,
+                                       fit_game, colour)
+        entry["enlarge"] = reframe.enlargement("center" if crops else "blur", w, h, canvas, zoom)
         popups = captions.kill_events(entry["kills"], start, end, meta["popup"]["seconds"],
                                       meta["popup"]["y"]) if meta["with_popups"] else []
         headline = title if (meta["hook_title"] and len(entry["kills"]) > 1) else None
         ass_text = captions.build_ass(_load_words(meta), start, end, headline,
-                                      profile["caption"], extra_events=popups)
+                                      profile["caption"], extra_events=popups,
+                                      play_h=reframe._even(1080 * canvas[1] / canvas[0]))
     else:
+        want = meta["reframe"] if fit == "auto" else fit          # older projects keep their own choice
         face_x = None
-        if meta["reframe"] in ("auto", "face"):
-            face_x = (follow.follow(video, start, end, info["width"])
-                      or reframe.detect_face_x(video, start, end, info["width"]))
-        vf = reframe.build_filter(meta["reframe"], info["width"], info["height"], face_x)
+        if want in ("auto", "face"):
+            face_x = (follow.follow(video, start, end, w) or reframe.detect_face_x(video, start, end, w))
+        mode = reframe.resolve_mode(want, face_x)
+        canvas = reframe.canvas_for(out["aspect"], out["size"], w, h, mode in ("face", "center"))
+        vf = reframe.build_filter(mode, w, h, face_x, canvas, zoom, pan, colour)
+        entry["enlarge"] = reframe.enlargement(mode, w, h, canvas, zoom)
         ass_text = None
         if meta["captions"]:
             ass_text = captions.build_ass(_load_words(meta), start, end,
                                           title if meta["hook_title"] else None,
-                                          profile["caption"])
+                                          profile["caption"],
+                                          play_h=reframe._even(1080 * canvas[1] / canvas[0]))
+    entry["canvas"] = list(canvas)
 
     if ass_text is not None:
         ass_path.write_text(ass_text, encoding="utf-8")
     else:
         ass_path = None
-    render.render_clip(video, start, end, out_file, vf, ass_path)
+    render.render_clip(video, start, end, out_file, vf, ass_path,
+                       quality=out.get("quality", "high"), fps=out.get("fps"))
 
 
-def rerender(project_dir, index: int, start: float, end: float, title=None, log=print) -> dict:
-    """Export short number `index` again with a new start / end / title. Returns the entry."""
+def rerender(project_dir, index: int, start: float, end: float, title=None, log=print,
+             frame=None) -> dict:
+    """Export short number `index` again with a new start / end / title. Returns the entry.
+
+    frame: this clip's own zoom / pan / fit (see reframe.clean_frame); None keeps what it had.
+    """
     project = Path(project_dir)
     meta = json.loads((project / "project.json").read_text(encoding="utf-8"))
     shorts = json.loads((project / "shorts.json").read_text(encoding="utf-8"))
@@ -379,12 +408,37 @@ def rerender(project_dir, index: int, start: float, end: float, title=None, log=
         raise ValueError("The clip is longer than 3 minutes. Shorts should be under 60 seconds.")
     title = entry["title"] if title is None else title
 
+    if frame is not None:
+        entry["frame"] = reframe.clean_frame(frame)
     log(f"Exporting {entry['file']} again ({start:.1f}s to {end:.1f}s) ...")
     _render_short(meta, info, load_profile(), project, entry, start, end, title)
     entry.update({"start": round(start, 2), "end": round(end, 2), "title": title})
     (project / "shorts.json").write_text(json.dumps(shorts, indent=1), encoding="utf-8")
     log("Done.")
     return entry
+
+
+def rerender_all(project_dir, output=None, log=print) -> int:
+    """Export EVERY short of a project again, optionally with new output settings (size, shape ...).
+
+    WHY: you tried 1080p, now you want 4K (or a square version for Instagram) for all clips.
+    HOW: stores the new settings in project.json, then renders each clip with its own times.
+    """
+    project = Path(project_dir)
+    meta_file = project / "project.json"
+    meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    shorts = json.loads((project / "shorts.json").read_text(encoding="utf-8"))
+    if output is not None:
+        meta["output"] = reframe.clean_output(output)
+        meta_file.write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    info = ingest.probe(Path(meta["video"]))
+    profile = load_profile()
+    for n, entry in enumerate(shorts, start=1):
+        log(f"Exporting clip {n} of {len(shorts)} ...")
+        _render_short(meta, info, profile, project, entry, entry["start"], entry["end"], entry["title"])
+        (project / "shorts.json").write_text(json.dumps(shorts, indent=1), encoding="utf-8")
+    log("Done.")
+    return len(shorts)
 
 
 def add_clip(project_dir, start: float, end: float, title=None, log=print) -> dict:

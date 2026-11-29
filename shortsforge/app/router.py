@@ -58,6 +58,10 @@ HELP_TEXT = """Here is what I can do. You can type it in your own words:
 - trim clip 2 to 0:40-1:10
 - add a clip from 1:05 to 1:40 called Big moment
 
+**Save and combine**
+- save clip 2 to my PC / save all my shorts to my PC
+- combine all my shorts into one video (you can still edit it in the editor)
+
 **Do more with clips**
 - make clip 2 black and white / slow motion / add text "WOW" to clip 1
 - join clips 1, 2 and 3
@@ -253,6 +257,16 @@ def parse(text: str):
             and not re.search(r"\b(?:text|effect|filter|music|sound|caption)s?\b", low):
         return {"intent": "delete", "clip": _clip_number(low), "project": raw}
 
+    # ----- save clips to a folder on the PC / combine everything into one editable video -----
+    if re.search(r"\b(?:save|copy|export|download)\b", low) and \
+            re.search(r"\b(?:pc|computer|laptop|videos folder|my videos|disk|drive|folder)\b", low) and \
+            re.search(r"\b(?:clip|short|video|reel)s?\b|\ball\b", low) and not _time_range(low):
+        return {"intent": "save", "clip": _clip_number(low), "project": raw}
+    if re.search(r"\b(?:combine|merge|join|stitch|put)\b", low) and \
+            re.search(r"\ball\b.*\b(?:clip|short|reel)s?\b|\b(?:clip|short|reel)s?\b.*\b(?:into|in) (?:one|a single|1)\b", low) and \
+            _clip_number(low) is None:
+        return {"intent": "combine", "project": raw}
+
     # ----- edit or join finished clips -----
     edit = _edit_intent(raw, low)
     if edit:
@@ -426,7 +440,7 @@ def execute(intent: dict, toolbox, memory):
     if kind == "theme":
         data = run("set_options", theme=intent["theme"])
         return data.get("error") or f"Switched to {intent['theme']} mode.", actions
-    if kind in ("delete", "restore", "edit"):
+    if kind in ("delete", "restore", "edit", "save", "combine"):
         project = _pick_project(toolbox, intent["project"])
         if not project:
             return "You need a project first. Make some shorts, then I can edit them.", actions
@@ -437,6 +451,14 @@ def execute(intent: dict, toolbox, memory):
             data = run("delete_clip", project=project, clip_number=number)
             return data.get("error") or (f"Deleted clip {number} of **{project}**. Say "
                                          "\"restore the clip\" to bring it back."), actions
+        if kind == "save":
+            number = intent.get("clip")
+            data = run("save_to_pc", project=project, clip_numbers=[number] if number else [])
+            return data.get("error") or f"Saved {data['count']} video(s) to **{data['folder']}**.", actions
+        if kind == "combine":
+            data = run("combine_all", project=project)
+            return data.get("error") or ("Joining all shorts into one video. It will appear in the project "
+                                         "**Edits**, and the editor holds it as a draft so you can still change it."), actions
         if kind == "restore":
             data = run("restore_clip", project=project)
             return data.get("error") or f"Brought back: {data.get('restored')}.", actions

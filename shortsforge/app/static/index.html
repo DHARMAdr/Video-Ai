@@ -398,6 +398,35 @@
           <h2>Settings</h2>
           <label class="field"><span>Number of shorts</span><input id="count" type="number" min="1" max="20" value="5" inputmode="numeric"></label>
 
+          <details class="stack outbox" id="outBox" open>
+            <summary><b>Picture size and shape</b></summary>
+            <div class="times">
+              <label class="field"><span>Shape</span>
+                <select id="oAspect"><option value="9:16">Vertical 9:16 (Shorts, Reels, TikTok)</option>
+                  <option value="1:1">Square 1:1</option><option value="4:5">Portrait 4:5 (Instagram)</option>
+                  <option value="16:9">Wide 16:9 (YouTube)</option></select></label>
+              <label class="field"><span>Sharpness (like 1080p)</span>
+                <select id="oSize"><option value="1080">1080p (Full HD)</option><option value="1440">1440p (2K)</option>
+                  <option value="2160">2160p (4K)</option><option value="720">720p (small file)</option>
+                  <option value="480">480p (draft)</option><option value="0">Native (never enlarge)</option></select></label>
+              <label class="field"><span>How to fit the picture</span>
+                <select id="oFit"><option value="auto">Automatic (use the setting below)</option>
+                  <option value="face">Crop, follow the face</option><option value="center">Crop the middle</option>
+                  <option value="blur">Whole picture on a blurred background</option>
+                  <option value="black">Whole picture on black</option><option value="color">Whole picture on a colour</option></select></label>
+            </div>
+            <div class="times">
+              <label class="field"><span>Quality</span>
+                <select id="oQuality"><option value="high">High (slower)</option><option value="balanced">Balanced</option>
+                  <option value="max">Maximum</option><option value="draft">Draft (fast)</option></select></label>
+              <label class="field"><span>Frames per second</span>
+                <select id="oFps"><option value="">Same as the video</option><option>24</option><option>25</option>
+                  <option>30</option><option>50</option><option>60</option></select></label>
+              <div></div>
+            </div>
+            <p class="hint" style="margin:0">Cropping a wide video into a tall one keeps only about a third of its pixels. For the sharpest result use a whole-picture fit or the Native size. After making shorts you can also zoom each clip by hand.</p>
+          </details>
+
           <div class="stack" data-for="talk">
             <label class="field"><span>Framing</span>
               <select id="reframe">
@@ -821,8 +850,14 @@
     $$('[data-for]').forEach(el => el.hidden = el.dataset.for !== mode);
     $('#facecamBox').hidden = !(mode === 'game' && $('#layout').value === 'stack');
   }
+  // The picture size/shape choices, in the form reframe.clean_output() understands.
+  function outputOptions() {
+    const size = +$('#oSize').value;
+    return { aspect: $('#oAspect').value, size: size || 'native', fit: $('#oFit').value,
+             quality: $('#oQuality').value, fps: +$('#oFps').value || null };
+  }
   function collectOptions() {
-    const o = { count: +$('#count').value || 5 };
+    const o = { count: +$('#count').value || 5, output: outputOptions() };
     if (mode === 'talk') {
       o.reframe = $('#reframe').value; o.captions = $('#captions').checked; o.hook_title = $('#hookT').checked;
     } else {
@@ -980,12 +1015,19 @@
             <label class="field"><span>End (seconds)</span><input type="number" class="f-end" step="0.1" min="0" value="${s.end}" inputmode="decimal"></label>
             <div class="len"></div>
           </div>
+          ${editable ? `<div class="times framebox">
+            <label class="field"><span>Zoom <b class="zv">${(s.frame && s.frame.zoom) || 1}x</b></span><input type="range" class="f-zoom" min="1" max="4" step="0.05" value="${(s.frame && s.frame.zoom) || 1}"></label>
+            <label class="field"><span>Move left / right</span><input type="range" class="f-panx" min="-1" max="1" step="0.05" value="${(s.frame && s.frame.pan_x) || 0}"></label>
+            <label class="field"><span>Move up / down</span><input type="range" class="f-pany" min="-1" max="1" step="0.05" value="${(s.frame && s.frame.pan_y) || 0}"></label>
+            <label class="field"><span>Fit</span><select class="f-fit">${['', 'face', 'center', 'blur', 'black', 'color'].map(v => `<option value="${v}" ${((s.frame && s.frame.fit) || '') === v ? 'selected' : ''}>${{ '': 'Project default', face: 'Crop, follow face', center: 'Crop middle', blur: 'Blurred background', black: 'On black', color: 'On colour' }[v]}</option>`).join('')}</select></label>
+          </div>
+          ${s.enlarge > 1.3 ? `<p class="hint warn" style="margin:0">This clip is enlarged ${s.enlarge}x from the original, so it can look soft. Zoom out, or pick a whole-picture fit.</p>` : ''}` : ''}
           <div class="score"><b>${esc(sc.total ?? '')}</b><span class="why">${esc(kills + (why ? 'Why: ' + why + '.' : ''))}</span></div>
           ${s.post ? `<p class="hint" style="margin:0"><b>${esc(s.post.title)}</b><br>${esc(s.post.description)}</p>` : ''}
           <p class="tags">${esc((s.hashtags || []).join(' '))}</p>
           <div class="actions">
             <button class="primary f-save" type="button" ${editable && !busy ? '' : 'disabled'}>Export again</button>
-            <a class="dl" href="${fileUrl(p.name, 'clips', s.file)}" download="${esc(s.file)}"><button type="button">Download</button></a>
+            ${info.remote ? `<a class="dl" href="${fileUrl(p.name, 'clips', s.file)}" download="${esc(s.file)}"><button type="button">Download</button></a>` : '<button class="f-saveone" type="button" title="Copy this video to Videos\\ShortsForge">Save to PC</button>'}
             <button class="f-edit" type="button">Edit in editor</button>
             <button class="f-copy" type="button">Copy hashtags</button>
             ${s.post ? '<button class="f-copypost" type="button">Copy post text</button>' : ''}
@@ -1002,6 +1044,9 @@
       <div class="head"><div><h1>${esc(p.name.replace(/_/g, ' '))}</h1>
         <p>${shorts.length} short${shorts.length === 1 ? '' : 's'}. Change Start or End and press Export again to trim a clip.</p></div>
         <div class="row"><button id="postBtn" type="button" ${busy ? 'disabled' : ''}>Write titles &amp; hashtags (AI)</button>
+        ${info.remote ? '' : '<button id="saveAllBtn" type="button">Save all to PC</button>'}
+        <button id="combineBtn" type="button" ${busy ? 'disabled' : ''}>Combine all into one video</button>
+        ${editable ? `<button id="reexBtn" type="button" title="Uses the Picture size and shape chosen on the Create screen" ${busy ? 'disabled' : ''}>Make all again in the chosen size</button>` : ''}
         <button id="backBtn" type="button">All projects</button></div></div>
       <div class="reel" aria-label="Timeline of the source video">${bars}${ticks}</div>
       <div class="reelscale"><span>0:00</span><span>${tc(dur)}</span></div>
@@ -1026,7 +1071,7 @@
     $('.len', card).textContent = b > a ? 'Length ' + (b - a).toFixed(1) + ' s' : 'End must be after Start';
   }
 
-  $('#results').addEventListener('input', e => { const c = e.target.closest('.clip'); if (c) updateLen(c); });
+  $('#results').addEventListener('input', e => { const c = e.target.closest('.clip'); if (c) { updateLen(c); if (e.target.classList.contains('f-zoom')) $('.zv', c).textContent = (+e.target.value).toFixed(2).replace(/\.?0+$/, '') + 'x'; } });
   $('#results').addEventListener('click', async e => {
     const edit = e.target.closest('.f-edit');
     if (edit) {
@@ -1045,6 +1090,19 @@
       } catch (err) { toast(err.message); btn.disabled = false; btn.textContent = 'Write titles & hashtags (AI)'; }
       return;
     }
+    if (e.target.id === 'saveAllBtn' && current) {
+      try { const r = await api('/api/save', { project: current.name }); toast(`Saved ${r.count} video(s) to ${r.folder}`); }
+      catch (err) { toast(err.message); }
+      return;
+    }
+    if (e.target.id === 'combineBtn' && current) {
+      return startTask('/api/combine', { project: current.name, order: 'made', transition: 'fade' },
+        r => { toast(`Joined ${r.count} shorts into one video. It is saved in the "Edits" project and as a draft in the editor.`); openProject(r.project_name); }, 'Joining all shorts');
+    }
+    if (e.target.id === 'reexBtn' && current) {
+      return startTask('/api/reexport_all', { project: current.name, output: outputOptions() },
+        () => openProject(current.name), 'Making every clip again');
+    }
     if (e.target.id === 'backBtn') { current = null; $('#results').hidden = true; $('#clipsList').hidden = false; loadRecent(); return; }
     if (e.target.classList.contains('f-add') && current) {
       return startTask('/api/add_clip', { project: current.name, start: +$('#addStart').value, end: +$('#addEnd').value, title: $('#addTitle').value || null },
@@ -1053,8 +1111,13 @@
     const card = e.target.closest('.clip');
     if (!card || !current) return;
     const i = +card.dataset.i, s = current.shorts[i];
-    if (e.target.classList.contains('f-save')) {
-      startTask('/api/rerender', { project: current.name, index: i, title: $('.f-title', card).value,
+    if (e.target.classList.contains('f-saveone')) {
+      try { const r = await api('/api/save', { project: current.name, numbers: [i + 1] }); toast('Saved to ' + r.folder); }
+      catch (err) { toast(err.message); }
+    } else if (e.target.classList.contains('f-save')) {
+      const zoom = $('.f-zoom', card);
+      const frame = zoom ? { zoom: +zoom.value, pan_x: +$('.f-panx', card).value, pan_y: +$('.f-pany', card).value, fit: $('.f-fit', card).value || undefined } : undefined;
+      startTask('/api/rerender', { project: current.name, index: i, title: $('.f-title', card).value, frame,
         start: +$('.f-start', card).value, end: +$('.f-end', card).value }, () => openProject(current.name, i), 'Exporting the clip');
     } else if (e.target.classList.contains('f-copy')) {
       const text = (s.hashtags || []).join(' ');

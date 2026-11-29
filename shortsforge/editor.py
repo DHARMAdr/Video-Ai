@@ -42,8 +42,8 @@ FITS = ("crop", "blur", "bars")
 FPS = 30
 MAX_SEGMENTS, MAX_TEXTS, MAX_SECONDS = 60, 400, 600
 TEXT_ANIMATIONS = ("none", "pop", "fade", "slide up", "slide left")
-RESOLUTIONS = (720, 1080)
-FRAME_RATES = (30, 60)
+RESOLUTIONS = (480, 720, 1080, 1440, 2160)   # picture size: the short side times this / 1080
+FRAME_RATES = (24, 25, 30, 50, 60)
 
 # name -> ffmpeg filter. The window shows these names in a drop-down.
 FILTERS = {
@@ -73,6 +73,15 @@ def _num(value, default, low, high):
     except (TypeError, ValueError):
         return default
     return default if value != value else min(high, max(low, value))
+
+
+def _pick_number(value, allowed, default):
+    """A whole number that must be one of `allowed` (the window may send it as text)."""
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError):
+        return default
+    return number if number in allowed else default
 
 
 def _choice(value, allowed, default):
@@ -172,9 +181,9 @@ def clean(timeline: dict) -> dict:
             "segments": segments, "texts": texts, "music": music,
             "overlays": layers.clean_overlays(timeline.get("overlays")),
             "audio": layers.clean_audio(timeline.get("audio"), AUDIO_TYPES),
-            "resolution": 720 if timeline.get("resolution") in (720, "720") else 1080,
+            "resolution": _pick_number(timeline.get("resolution"), RESOLUTIONS, 1080),
             "range": _range(timeline.get("range")),
-            "fps": 60 if timeline.get("fps") in (60, "60") else FPS,
+            "fps": _pick_number(timeline.get("fps"), FRAME_RATES, FPS),
             "transition": {"type": _choice(transition.get("type"), TRANSITIONS, "none"),
                            "seconds": _num(transition.get("seconds"), 0.5, 0.1, 2.0)}}
 

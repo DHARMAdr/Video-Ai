@@ -24,11 +24,19 @@ import subprocess
 from pathlib import Path
 
 
+# Quality choices (v0.13). crf = how much detail x264 keeps (LOWER = sharper and bigger file).
+QUALITY = {"draft": ("veryfast", 26), "balanced": ("medium", 20), "high": ("slow", 16), "max": ("slow", 13)}
+
+
 def render_clip(video: Path, start: float, end: float, out_file: Path,
-                reframe_filter: str, ass_file=None) -> None:
-    """Create one finished short at out_file."""
+                reframe_filter: str, ass_file=None, quality: str = "high", fps=None) -> None:
+    """Create one finished short at out_file.
+
+    quality: draft / balanced / high / max (see QUALITY).  fps: None keeps the video's own rate.
+    """
     out_file.parent.mkdir(parents=True, exist_ok=True)
     video, out_file = Path(video).resolve(), Path(out_file).resolve()
+    preset, crf = QUALITY.get(quality, QUALITY["high"])
 
     vf = reframe_filter
     cwd = None
@@ -36,14 +44,16 @@ def render_clip(video: Path, start: float, end: float, out_file: Path,
         ass_file = Path(ass_file).resolve()
         vf = f"{vf},subtitles={ass_file.name}"   # plain name, see module notes
         cwd = ass_file.parent
+    if fps:
+        vf = f"{vf},fps={int(fps)}"
 
     cmd = [
         "ffmpeg", "-y", "-v", "error",
         "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(video),
         "-vf", vf,
         "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
-        "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "160k",
+        "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart",               # lets the video start playing before it fully loads
         str(out_file),
     ]

@@ -236,6 +236,7 @@ def make_start_job(state: AppState, payload: dict, only_inside: Path = None):
     o = payload.get("options") or {}
     count = int(_num(o.get("count"), 5, 1, 20))
     out_root = str(state.out_dir)
+    output = o.get("output") or None            # aspect / size / fit / quality / fps (see reframe.clean_output)
 
     if mode == "game":
         facecam = _floats(o.get("facecam"), 4)
@@ -252,20 +253,20 @@ def make_start_job(state: AppState, payload: dict, only_inside: Path = None):
                 facecam=facecam, with_popups=bool(o.get("popups", True)),
                 hook_title=bool(o.get("hook_title", True)),
                 speech_captions=bool(o.get("speech", False)), overrides=overrides,
-                fallback=bool(o.get("fallback", True)), log=log)
+                fallback=bool(o.get("fallback", True)), output=output, log=log)
             return {"project_name": _project_name(state, res), "count": len(res["shorts"]),
                     "note": res.get("note", "")}
         return job
 
     reframe_mode = o.get("reframe") or "auto"
-    if reframe_mode not in ("auto", "face", "center", "blur"):
+    if reframe_mode not in ("auto", "face", "center", "blur", "black", "color"):
         raise ValueError("Unknown framing.")
 
     def job(log):
         from .. import pipeline
         res = pipeline.run(source, out_root=out_root, count=count, reframe_mode=reframe_mode,
                            with_captions=bool(o.get("captions", True)),
-                           hook_title=bool(o.get("hook_title", True)), log=log)
+                           hook_title=bool(o.get("hook_title", True)), output=output, log=log)
         return {"project_name": _project_name(state, res), "count": len(res["shorts"])}
     return job
 
@@ -307,11 +308,41 @@ def make_rerender_job(state: AppState, payload: dict):
     index = int(_num(payload.get("index"), 0, 0))
     start, end = _num(payload.get("start"), 0, 0), _num(payload.get("end"), 0, 0)
     title = payload.get("title")
+    frame = payload.get("frame") or None       # hand zoom / pan / fit for this clip
 
     def job(log):
         from .. import pipeline
-        pipeline.rerender(state.out_dir / name, index, start, end, title, log=log)
+        pipeline.rerender(state.out_dir / name, index, start, end, title, frame=frame, log=log)
         return {"project_name": name}
+    return job
+
+
+def make_reexport_all_job(state: AppState, payload: dict):
+    """Build the function for 'make every clip of this project again in a new size/quality'."""
+    name = str(payload.get("project", ""))
+    if Path(name).name != name or not (state.out_dir / name / "project.json").exists():
+        raise ValueError("This project cannot be edited (it was made by an older version).")
+    output = payload.get("output") or None
+
+    def job(log):
+        from .. import pipeline
+        pipeline.rerender_all(state.out_dir / name, output=output, log=log)
+        return {"project_name": name}
+    return job
+
+
+def make_combine_job(state: AppState, payload: dict):
+    """Build the function for 'join all shorts into one editable video'."""
+    name = str(payload.get("project", ""))
+    if Path(name).name != name or not (state.out_dir / name / "shorts.json").exists():
+        raise ValueError("Pick a project first.")
+
+    def job(log):
+        from .. import combine
+        res = combine.combine(state.out_dir / name, state.out_dir, order=str(payload.get("order", "made")),
+                              transition=str(payload.get("transition", "none")), log=log)
+        return {"project_name": res.get("project_name", "Edits"), "file": res.get("file", ""),
+                "count": res["clips"]}
     return job
 
 
@@ -651,6 +682,23 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             if route == "/api/rerender":
                 job = state.jobs.start("rerender", make_rerender_job(state, payload))
                 return self._json({"job": job.id})
+            if route == "/api/reexport_all":
+                job = state.jobs.start("reexport", make_reexport_all_job(state, payload))
+                return self._json({"job": job.id})
+            if route == "/api/combine":
+                job = state.jobs.start("combine", make_combine_job(state, payload))
+                return self._json({"job": job.id})
+            if route == "/api/save":
+                if not self._local_only():
+                    return
+                from .. import savepc
+                done = savepc.save_clips(project_dir(state, str(payload.get("project", ""))),
+                                         payload.get("numbers") or None)
+                try:
+                    _open_in_explorer(Path(done["folder"]))
+                except Exception:
+                    pass                                   # saving worked even if Explorer did not open
+                return self._json(done)
             if route == "/api/add_clip":
                 job = state.jobs.start("add_clip", make_add_clip_job(state, payload))
                 return self._json({"job": job.id})
