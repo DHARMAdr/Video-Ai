@@ -204,6 +204,59 @@ TOOLS += [
           "editable draft in the editor.",
           {"project": _STR, "order": {"type": "string", "description": "made or best"},
            "transition": {"type": "string", "description": "none, fade, dissolve ..."}}, ["project"]),
+    _tool("app_state", "Look at the whole app in one go: projects, running tasks, the editor timeline, "
+          "settings (without secrets). Use it when unsure what the user is looking at."),
+    _tool("set_settings", "Change the app settings: the assistant's name, extra video folders, web search "
+          "on/off, which AI provider to use. Never used for API keys.",
+          {"name": _STR, "video_folders": {"type": "array", "items": _STR},
+           "web_search": _BOOL, "provider": {"type": "string", "enum": ["anthropic", "openai", "builtin"]}}),
+    _tool("editor_state", "Describe what is on the editor timeline now (pieces, texts, overlays, length)."),
+    _tool("editor_add_video", "Put a video (or just a part of it) on the editor timeline. Use find_videos first. "
+          "Times are seconds inside that video.",
+          {"video": _STR, "start_seconds": _NUM, "end_seconds": _NUM, "position": _INT}, ["video"]),
+    _tool("editor_keep_range", "On the editor timeline keep ONLY the part between two times and cut the rest "
+          "away. 'Cut 2 to 6 minutes' means keep 120 to 360 seconds.",
+          {"from_seconds": _NUM, "to_seconds": _NUM}, ["from_seconds", "to_seconds"]),
+    _tool("editor_remove_range", "Cut a part OUT of the editor timeline and close the gap.",
+          {"from_seconds": _NUM, "to_seconds": _NUM}, ["from_seconds", "to_seconds"]),
+    _tool("editor_split", "Split the editor timeline in two at a time.", {"at_seconds": _NUM}, ["at_seconds"]),
+    _tool("editor_delete_piece", "Delete one piece (number from 1) of the timeline.", {"piece": _INT}, ["piece"]),
+    _tool("editor_move_piece", "Move a piece to another place in the order.",
+          {"piece": _INT, "to_position": _INT}, ["piece", "to_position"]),
+    _tool("editor_change", "Change look and sound of one piece, or of every piece when piece is left out: "
+          "filter, effect, speed, zoom, mirror, reverse, rotate, volume, fades, brightness, contrast, saturation.",
+          {"piece": _INT, "filter": {"type": "string", "enum": list(editor.FILTERS)},
+           "effect": {"type": "string", "enum": list(editor.EFFECTS)},
+           "speed": {"type": "number", "description": "0.25 to 4"}, "zoom": {"type": "number", "description": "1 to 4"},
+           "mirror": _BOOL, "reverse": _BOOL, "rotate": {"type": "integer", "enum": [0, 90, 180, 270]},
+           "volume": {"type": "number", "description": "0 = mute, 1 = normal"},
+           "fade_in": _NUM, "fade_out": _NUM, "brightness": _NUM, "contrast": _NUM, "saturation": _NUM}),
+    _tool("editor_add_text", "Show words on the video (a title, a caption).",
+          {"text": _STR, "start_seconds": _NUM, "end_seconds": _NUM,
+           "height": {"type": "number", "description": "0 = top, 1 = bottom"}, "size": _NUM,
+           "color": {"type": "string", "description": "like #ffe14d"},
+           "style": {"type": "string", "enum": list(editor.TEXT_STYLES)},
+           "animation": {"type": "string", "enum": list(editor.TEXT_ANIMATIONS)}}, ["text"]),
+    _tool("editor_clear_texts", "Remove all texts and captions from the timeline."),
+    _tool("editor_captions", "Write automatic captions from the speech of the whole timeline (takes a while)."),
+    _tool("editor_add_overlay", "Lay another video, a picture or a sticker (arrow, circle, box, star, cross) "
+          "over the timeline, like picture-in-picture.",
+          {"file": _STR, "start_seconds": _NUM, "end_seconds": _NUM,
+           "x": {"type": "number", "description": "0 left to 1 right"}, "y": {"type": "number", "description": "0 top to 1 bottom"},
+           "scale": {"type": "number", "description": "0.1 small to 1 big"}, "opacity": _NUM}, ["file"]),
+    _tool("editor_add_music", "Add a music file under the video.",
+          {"path": _STR, "volume": {"type": "number", "description": "0 to 2, usually 0.3"}}, ["path"]),
+    _tool("editor_transition", "Choose the transition between pieces.",
+          {"kind": {"type": "string", "enum": list(editor.TRANSITIONS)}, "seconds": _NUM}, ["kind"]),
+    _tool("editor_set_format", "Picture shape, size and frame rate of the edit.",
+          {"shape": {"type": "string", "enum": list(editor.SIZES)},
+           "size": {"type": "integer", "enum": list(editor.RESOLUTIONS)},
+           "fps": {"type": "integer", "enum": list(editor.FRAME_RATES)},
+           "fit": {"type": "string", "enum": list(editor.FITS)}}),
+    _tool("editor_undo", "Undo the last change to the editor timeline."),
+    _tool("editor_redo", "Redo what was undone."),
+    _tool("editor_clear", "Empty the whole editor timeline (can be undone)."),
+    _tool("editor_export", "Render the editor timeline to a finished video (appears in the project Edits)."),
     _tool("troubleshoot", "Read the app's troubleshooting report (versions, graphics card, last errors)."),
     _tool("find_scene", "Search inside a video for a described moment (a kill on a certain character, "
           "something said, a scene). The results appear on the Find screen where the user cuts clips.",
@@ -233,7 +286,12 @@ TOOLS.append({"name": "write_post_texts",
 # Not allowed after reading web pages in the same message (a page could try to give orders).
 CHANGING_TOOLS = {"make_shorts", "trim_clip", "add_clip", "remember_note", "write_post_texts",
                   "edit_clips", "delete_clip", "restore_clip", "learn_kills", "set_options",
-                  "open_folder", "find_scene", "save_to_pc", "combine_all"}
+                  "open_folder", "find_scene", "save_to_pc", "combine_all", "set_settings",
+                  "editor_add_video", "editor_keep_range", "editor_remove_range", "editor_split",
+                  "editor_delete_piece", "editor_move_piece", "editor_change", "editor_add_text",
+                  "editor_clear_texts", "editor_captions", "editor_add_overlay", "editor_add_music",
+                  "editor_transition", "editor_set_format", "editor_undo", "editor_redo", "editor_clear",
+                  "editor_export"}
 MAX_SEARCHES = 3
 
 
@@ -351,6 +409,168 @@ class ToolBox:
         self.started_jobs.append(job.id)
         return {"started": True, "job_id": job.id}
 
+    # ----- the editor and the rest of the app (v0.14) -----
+    def _draft(self):
+        from .. import timeline_ops
+        return timeline_ops.Draft(self.state.out_dir)
+
+    def _edit(self, action, *args, **kwargs) -> dict:
+        """Run one timeline action on the saved draft, ask the window to reload it, report the result."""
+        from .. import timeline_ops
+        tl = self._draft().apply(action, *args, **kwargs)
+        self.ui.append({"do": "editor_reload"})
+        return {"done": True, "timeline": timeline_ops.describe(tl)}
+
+    def _file_for_editor(self, path: str, what: str = "video") -> str:
+        """A file the editor may use. From a phone only the videos the app already knows."""
+        path = str(path or "").strip().strip('"')
+        if self.remote and not self._known(path):
+            raise ValueError(f"From a phone only videos you uploaded can be used as the {what}.")
+        return path
+
+    def t_app_state(self):
+        from .. import timeline_ops
+        from . import server
+        jobs = [{"id": j.id, "kind": j.kind, "status": j.status} for j in list(self.state.jobs.jobs.values())[-5:]]
+        s = self.state.settings.public()
+        return {"projects": self.t_list_projects()["projects"], "tasks": jobs,
+                "editor": timeline_ops.describe(self._draft().load()),
+                "settings": {"name": s.get("name"), "provider": s.get("provider"),
+                             "web_search": bool(s.get("web", {}).get("enabled")),
+                             "video_folders": s.get("video_folders", [])}}
+
+    def t_set_settings(self, name=None, video_folders=None, web_search=None, provider=None):
+        if self.remote:
+            raise ValueError("Settings can only be changed on the computer.")
+        patch = {}
+        if name is not None:
+            patch["name"] = name
+        if video_folders is not None:
+            patch["video_folders"] = video_folders
+        if web_search is not None:
+            patch["web"] = {"enabled": bool(web_search)}
+        if provider is not None:
+            patch["provider"] = provider
+        if not patch:
+            raise ValueError("Say which setting to change.")
+        self.state.settings.update(patch)
+        self.ui.append({"do": "refresh"})
+        return {"done": True, "changed": sorted(patch)}
+
+    def t_editor_state(self):
+        from .. import timeline_ops
+        return timeline_ops.describe(self._draft().load())
+
+    def t_editor_add_video(self, video, start_seconds=None, end_seconds=None, position=None):
+        from .. import timeline_ops
+        video = str(video).strip().strip('"')
+        if not self._known(video):
+            return {"error": "Find the video with find_videos first."}
+        return self._edit(timeline_ops.add_video, video, start_seconds, end_seconds, position)
+
+    def t_editor_keep_range(self, from_seconds, to_seconds):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.keep_range, from_seconds, to_seconds)
+
+    def t_editor_remove_range(self, from_seconds, to_seconds):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.remove_range, from_seconds, to_seconds)
+
+    def t_editor_split(self, at_seconds):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.split, at_seconds)
+
+    def t_editor_delete_piece(self, piece):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.delete_piece, piece)
+
+    def t_editor_move_piece(self, piece, to_position):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.move_piece, piece, to_position)
+
+    def t_editor_change(self, piece=None, **changes):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.change_piece, piece, **changes)
+
+    def t_editor_add_text(self, text, start_seconds=0.0, end_seconds=None, height=0.2, size=80,
+                          color="#ffffff", style="outline", animation="pop"):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.add_text, text, start_seconds, end_seconds, height, size, color,
+                          style, animation)
+
+    def t_editor_clear_texts(self):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.clear_texts)
+
+    def t_editor_captions(self):
+        from .. import editor, timeline_ops
+        from . import edits
+        if self._busy():
+            return {"error": "Another task is still running. Try again when it finishes."}
+        plan = editor.clean(self._draft().load())
+        out = self.state.out_dir
+
+        def job(log):
+            lines = edits.captions(out, plan, log=log)
+            self._draft().apply(timeline_ops.set_captions, lines)
+            return {"editor_reload": True, "captions": len(lines)}
+        started = self.state.jobs.start("captions", job)
+        self.started_jobs.append(started.id)
+        return {"started": True, "job_id": started.id}
+
+    def t_editor_add_overlay(self, file, start_seconds=0.0, end_seconds=None, x=0.5, y=0.5, scale=0.4,
+                             opacity=1.0):
+        from .. import timeline_ops
+        from ..editor_layers import STICKERS
+        if file not in STICKERS:
+            file = self._file_for_editor(file, "overlay")
+        return self._edit(timeline_ops.add_overlay, file, start_seconds, end_seconds, x, y, scale, opacity)
+
+    def t_editor_add_music(self, path, volume=0.35):
+        from .. import timeline_ops
+        if self.remote:
+            raise ValueError("Music can only be added on the computer.")
+        return self._edit(timeline_ops.add_music, path, volume)
+
+    def t_editor_transition(self, kind, seconds=0.5):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.set_transition, kind, seconds)
+
+    def t_editor_set_format(self, shape=None, size=None, fps=None, fit=None):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.set_format, shape, size, fps, fit)
+
+    def t_editor_undo(self):
+        from .. import timeline_ops
+        tl = self._draft().undo()
+        self.ui.append({"do": "editor_reload"})
+        return {"done": True, "timeline": timeline_ops.describe(tl)}
+
+    def t_editor_redo(self):
+        from .. import timeline_ops
+        tl = self._draft().redo()
+        self.ui.append({"do": "editor_reload"})
+        return {"done": True, "timeline": timeline_ops.describe(tl)}
+
+    def t_editor_clear(self):
+        from .. import timeline_ops
+        return self._edit(lambda tl: timeline_ops.empty())
+
+    def t_editor_export(self):
+        from . import edits
+        timeline = self._draft().load()
+        if not timeline["segments"]:
+            return {"error": "The timeline is empty. Add a video first."}
+        if self._busy():
+            return {"error": "Another task is still running. Try again when it finishes."}
+        if self.remote:
+            for seg in timeline["segments"]:
+                self._file_for_editor(seg["source"])
+        out = self.state.out_dir
+        job = self.state.jobs.start("edit", lambda log: edits.export(out, timeline, "Forge edit", log=log))
+        self.started_jobs.append(job.id)
+        return {"started": True, "job_id": job.id, "note": "The result appears in the project called Edits."}
+
     def t_troubleshoot(self):
         from . import report
         if self.remote:
@@ -377,7 +597,9 @@ class ToolBox:
             return json.dumps({"error": f"There is no tool named {name}."}), f"Unknown tool {name}"
         try:
             result = method(**(args or {}))
-            label = self.labels.get(name, name)(args or {}, result)
+            label = self.labels.get(name) or (lambda a, r: ("Edited the timeline" if name.startswith("editor_")
+                                                                     else name))
+            label = label(args or {}, result)
         except TypeError as exc:                # wrong / missing arguments from the AI
             result, label = {"error": f"Bad arguments: {exc}"}, f"{name} failed"
         except Exception as exc:                # noqa: BLE001  (shown to the AI, which explains it)
@@ -416,6 +638,11 @@ class ToolBox:
         "save_to_pc": lambda a, r: (f"Saved {r['count']} video(s) to the PC" if "count" in r else "Could not save"),
         "combine_all": lambda a, r: "Started joining the shorts" if r.get("started") else "Could not combine",
         "troubleshoot": lambda a, r: "Read the troubleshooting report",
+        "app_state": lambda a, r: "Looked at the whole app",
+        "set_settings": lambda a, r: "Changed the settings",
+        "editor_state": lambda a, r: "Looked at the editor timeline",
+        "editor_captions": lambda a, r: "Started writing captions",
+        "editor_export": lambda a, r: "Started exporting the edit" if r.get("started") else "Could not export",
         "read_page": lambda a, r: ("Read a web page" if "text" in r else "Could not read the page"),
         "find_scene": lambda a, r: ("Started searching the video" if r.get("started")
                                     else "Could not search the video"),
@@ -873,3 +1100,17 @@ def ping(settings, local_ai=None) -> str:
     """Send a tiny message (no tools) to check the connection. Returns the AI's short reply."""
     return complete(settings, local_ai, "You are a connection test.",
                     "Reply with the single word: OK")[:80]
+
+
+# Short sentences shown in the chat for each editor tool (one place, so none is forgotten).
+ToolBox.labels.update({
+    name: (lambda text: (lambda a, r: text if "error" not in r else "Could not edit the timeline"))(label)
+    for name, label in {
+        "editor_add_video": "Added a video to the timeline", "editor_keep_range": "Cut the timeline to a range",
+        "editor_remove_range": "Removed a part of the timeline", "editor_split": "Split the timeline",
+        "editor_delete_piece": "Deleted a piece", "editor_move_piece": "Moved a piece",
+        "editor_change": "Changed a piece", "editor_add_text": "Added text", "editor_clear_texts": "Removed the texts",
+        "editor_add_overlay": "Added an overlay", "editor_add_music": "Added music",
+        "editor_transition": "Set the transition", "editor_set_format": "Changed the picture format",
+        "editor_undo": "Undid the last change", "editor_redo": "Redid the change", "editor_clear": "Cleared the timeline",
+    }.items()})

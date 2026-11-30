@@ -275,6 +275,15 @@
   .welcome p { color: var(--muted); margin: 0 0 16px; }
   .suggest { display: grid; gap: 8px; }
   .suggest button { font-weight: 500; height: auto; min-height: 44px; padding: 8px 14px; text-align: left; white-space: normal; background: var(--panel); border-color: var(--rule); }
+  /* Forge dock: a command bar that stays on every screen except Ask Forge (type or speak). */
+  .dock { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 30; display: grid; gap: 6px; }
+  @media (min-width: 861px) { .dock { left: 238px; right: 20px; max-width: 900px; } }
+  .dock .reply { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 12px; font-size: 13.5px; max-height: 96px; overflow: auto; cursor: pointer; }
+  .dock form { display: flex; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--ink); border-radius: 12px; padding: 6px 8px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  .dock input[type=text] { flex: 1; border: 0; background: transparent; height: 38px; }
+  .dock button { height: 38px; }
+  .dock .mic { width: 40px; padding: 0; }
+  body.hasdock .view { padding-bottom: 130px; }
   .composer { display: flex; gap: 8px; align-items: flex-end; padding: 12px 24px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--rule); background: var(--panel); }
   .composer textarea { flex: 1; max-height: 160px; min-height: 44px; }
   .composer button { height: 44px; }
@@ -511,8 +520,8 @@
             <label class="field"><span>How the picture fits</span><select id="eFit"><option value="crop">Fill and crop</option><option value="blur">Blurred background</option><option value="bars">Black bars</option></select></label>
             <label class="field"><span>Transition between pieces</span><select id="eTrans"></select></label>
             <label class="field"><span>Transition length (s)</span><input id="eTransSec" type="number" min="0.1" max="2" step="0.1"></label>
-            <label class="field"><span>Quality</span><select id="eRes"><option value="1080">1080p</option><option value="720">720p</option></select></label>
-            <label class="field"><span>Frames per second</span><select id="eFps"><option value="30">30</option><option value="60">60</option></select></label>
+            <label class="field"><span>Quality</span><select id="eRes"><option value="1080">1080p (Full HD)</option><option value="1440">1440p (2K)</option><option value="2160">2160p (4K)</option><option value="720">720p</option><option value="480">480p (draft)</option></select></label>
+            <label class="field"><span>Frames per second</span><select id="eFps"><option value="24">24</option><option value="25">25</option><option value="30">30</option><option value="50">50</option><option value="60">60</option></select></label>
             <label class="field"><span>Background music volume</span><input id="eMusicVol" type="number" min="0" max="2" step="0.05"></label>
             <div class="wrap"><button type="button" id="eMusic">Choose background music</button><button type="button" class="quiet" id="eNoMusic">Remove</button><span id="eMusicName" class="hint" style="margin:0"></span></div>
           </details>
@@ -769,6 +778,14 @@
   </div>
 </dialog>
 
+<div class="dock" id="dock" hidden>
+  <div class="reply" id="dockReply" hidden title="Open the full chat"></div>
+  <form id="dockForm" autocomplete="off">
+    <button type="button" class="mic quiet" id="dockMic" aria-label="Speak a command" title="Speak a command">🎤</button>
+    <input type="text" id="dockInput" placeholder="Tell Forge what to do, by typing or speaking. Example: cut 2 to 6 minutes" aria-label="Command for Forge" maxlength="4000">
+    <button type="submit" class="primary">Send</button>
+  </form>
+</div>
 <script>
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
@@ -1228,6 +1245,7 @@
         go.onclick = () => $('#jobstrip').scrollIntoView(); chips.appendChild(go);
         follow(r.jobs[r.jobs.length - 1], res => {
           loadRecent();
+          if (res && res.editor_reload && window.SF.editorReload) window.SF.editorReload();
           if (res && res.teach) toast(res.teach.message);
           if (res && res.find) { window.SF.showFound(res.find); toast(`Found ${res.find.moments.length} moment(s).`, 'Show', () => setView('find')); }
           if (res && res.project_name) toast(res.note || 'Your video is ready.', 'Open', () => openProject(res.project_name));
@@ -1245,6 +1263,8 @@
   function runUi(a) {
     if (a.do === 'open') {
       if (a.screen === 'settings') openSettings(); else setView(a.screen);
+    } else if (a.do === 'editor_reload') {
+      if (window.SF.editorReload) window.SF.editorReload();
     } else if (a.do === 'refresh') {
       loadRecent(); if (current) api('/api/project?name=' + encodeURIComponent(current.name)).then(p => { current = p; renderResults(p); }).catch(() => {});
     } else if (a.do === 'options') {
@@ -1258,6 +1278,16 @@
       applyMode();
     }
   }
+
+  // ---- Forge dock: the command bar on every screen ------------------------------------------------
+  function dockUpdate() { const on = view !== 'ask'; $('#dock').hidden = !on; document.body.classList.toggle('hasdock', on); }
+  addEventListener('sf:view', dockUpdate); dockUpdate();
+  $('#dockForm').addEventListener('submit', e => { e.preventDefault(); const t = $('#dockInput').value.trim(); if (t) { $('#dockInput').value = ''; send(t); } });
+  $('#dockReply').addEventListener('click', () => setView('ask'));
+  addEventListener('sf:reply', e => {
+    if ($('#dock').hidden) return;
+    const box = $('#dockReply'); box.textContent = String(e.detail).replace(/[*_`#]/g, '').slice(0, 400); box.hidden = false;
+  });
   function autosize() { const t = $('#chatInput'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; }
   $('#chatInput').addEventListener('input', autosize);
   $('#chatInput').addEventListener('keydown', e => {

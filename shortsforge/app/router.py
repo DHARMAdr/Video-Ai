@@ -58,6 +58,14 @@ HELP_TEXT = """Here is what I can do. You can type it in your own words:
 - trim clip 2 to 0:40-1:10
 - add a clip from 1:05 to 1:40 called Big moment
 
+**Control the editor (by typing or by voice)**
+- cut 2 to 6 minutes / keep 0:30 to 1:10 / remove 10 to 20 seconds
+- split at 1:30, delete piece 2, move piece 3 to 1
+- add text "WOW" at 5 seconds, add captions to the timeline
+- make the video slow motion / black and white, make it square, export in 4k at 60 fps
+- add <video name> to the editor, undo, redo, export the edit
+- turn web search on, call you Jarvis, add folder D:\\Recordings
+
 **Save and combine**
 - save clip 2 to my PC / save all my shorts to my PC
 - combine all my shorts into one video (you can still edit it in the editor)
@@ -218,6 +226,7 @@ def parse(text: str):
 
     # ----- the internet and upload texts need the AI, not the offline commands -----
     if re.search(r"\b(?:web|internet|online|google|wikipedia)\b", low) and \
+            not re.search(r"\b(?:turn|switch|set|enable|disable)\b.*\b(?:web|internet) search\b", low) and \
             re.search(r"\b(?:search|look|find|check|google)\b", low):
         return None
     if re.search(r"\bhashtags?\b|\bdescriptions?\b|\b(?:write|suggest|give)\b.*\btitles?\b", low) and \
@@ -256,6 +265,12 @@ def parse(text: str):
     if re.search(r"\b(?:delete|remove)\b", low) and _clip_number(low) is not None \
             and not re.search(r"\b(?:text|effect|filter|music|sound|caption)s?\b", low):
         return {"intent": "delete", "clip": _clip_number(low), "project": raw}
+
+    # ----- editor and settings commands (cut 2 to 6 minutes, split, text, undo, export ...) -----
+    from . import router_editor
+    editor_intent = router_editor.parse(raw, low)
+    if editor_intent:
+        return editor_intent
 
     # ----- save clips to a folder on the PC / combine everything into one editable video -----
     if re.search(r"\b(?:save|copy|export|download)\b", low) and \
@@ -355,9 +370,9 @@ def parse(text: str):
 # ---------------------------------------------------------------------------
 # Step 2: execute (runs the intent with the app's tools, writes a friendly reply)
 # ---------------------------------------------------------------------------
-def _call(toolbox, name, **args):
-    """Run a tool and return (result dict, label)."""
-    text, label = toolbox.run(name, args)
+def _call(toolbox, tool_name, /, **args):
+    """Run a tool and return (result dict, label). (positional-only: tools may take a `name` argument)"""
+    text, label = toolbox.run(tool_name, args)
     return json.loads(text), label
 
 
@@ -413,8 +428,8 @@ def execute(intent: dict, toolbox, memory):
     """Run an intent. Returns (reply_text, [action labels])."""
     actions = []
 
-    def run(name, **args):
-        result, label = _call(toolbox, name, **args)
+    def run(tool_name, /, **args):             # positional-only: a tool may have an argument called "name"
+        result, label = _call(toolbox, tool_name, **args)
         actions.append(label)
         return result
 
@@ -433,6 +448,14 @@ def execute(intent: dict, toolbox, memory):
     if kind == "forget":
         memory.clear()
         return "Done. I forgot everything I had noted.", actions
+
+    if kind in ("editor", "editor_add"):
+        from . import router_editor
+        reply = router_editor.execute(intent, run, lambda text: _newest_video(toolbox, text))
+        if kind == "editor" or "Added" in reply:
+            actions.append("Opened the editor")
+            toolbox.ui.append({"do": "open", "screen": "editor"})
+        return reply, actions
 
     if kind == "screen":
         data = run("open_screen", screen=intent["screen"])

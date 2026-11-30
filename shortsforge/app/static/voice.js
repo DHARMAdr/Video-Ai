@@ -6,11 +6,18 @@
    HOW TO IMPROVE: a push-to-talk keyboard shortcut; a wake word like "Hey Forge". */
 (() => {
   const SF = window.SF, $ = s => document.querySelector(s);
-  const mic = $('#mic'), input = $('#chatInput'), state = $('#micState');
+  const mics = [$('#mic'), $('#dockMic')], state = $('#micState');
+  // the words go to the command bar when it is showing, otherwise to the chat box
+  const target = () => ($('#dock').hidden ? $('#chatInput') : $('#dockInput'));
+  const micText = t => mics.forEach(m => { m.textContent = t; m.setAttribute('aria-pressed', t === '■' ? 'true' : 'false'); });
   let recorder = null, stream = null, audio = null, timer = 0;
-  mic.hidden = false;
+  mics.forEach(m => { m.hidden = false; });
 
-  const say = text => { state.textContent = text; state.hidden = !text; };
+  const say = text => {
+    state.textContent = text; state.hidden = !text;
+    const box = $('#dockReply');                                  // the command bar shows the state too
+    if (!$('#dock').hidden && text) { box.textContent = text; box.hidden = false; }
+  };
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
   for (const [id, key] of [['#vSend', 'sf-vsend'], ['#vSpeak', 'sf-vspeak']]) {
     const box = $(id), saved = store(key);
@@ -36,7 +43,7 @@
     recorder.ondataavailable = e => chunks.push(e.data);
     recorder.onstop = async () => {
       clearInterval(timer); stream.getTracks().forEach(t => t.stop()); if (audio) audio.close();
-      mic.textContent = '🎤'; mic.setAttribute('aria-pressed', 'false'); recorder = null;
+      micText('🎤'); recorder = null;
       say('Writing down what you said...');
       try {
         const res = await fetch('/api/voice', { method: 'POST', headers: { 'X-Token': SF.token }, body: new Blob(chunks) });
@@ -44,13 +51,14 @@
         if (!res.ok) throw new Error(data.error || res.statusText);
         if (!data.text) return say('I did not catch any words. Try again, a bit closer to the microphone.');
         say('');
+        const input = target();
         input.value = (input.value ? input.value + ' ' : '') + data.text;
         input.dispatchEvent(new Event('input'));
-        if ($('#vSend').checked) { const text = input.value; SF.send(text); } else input.focus();
+        if ($("#vSend").checked) { const text = input.value; setTimeout(() => { if (input.value === text) { input.value = ''; SF.send(text); } }, 900); } else input.focus();   // the words stay visible in the box for a moment, then run
       } catch (e) { say(e.message); }
     };
     recorder.start();
-    mic.textContent = '■'; mic.setAttribute('aria-pressed', 'true');
+    micText('■');
     say('Listening... press ■ when you are done.');
     // stop by itself: 2 seconds of quiet after you have spoken, or 60 seconds in total
     audio = new AudioContext();
@@ -66,7 +74,7 @@
       if ((spoke && quiet > 2) || total > 60) stop();
     }, 200);
   }
-  mic.addEventListener('click', () => (recorder ? stop() : start()));
+  mics.forEach(m => m.addEventListener('click', () => (recorder ? stop() : start())));
 
   // read answers aloud (uses the voices that come with Windows)
   addEventListener('sf:reply', e => {

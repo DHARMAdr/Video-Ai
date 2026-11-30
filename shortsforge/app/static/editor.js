@@ -742,5 +742,13 @@
     } catch (e) { /* not important */ }
   }
   addEventListener('sf:view', e => { if (e.detail === 'editor') open().catch(err => SF.toast(err.message)); else play(false); });
+  // Forge changed the saved draft (by text or voice): load it again and show the editor.
+  SF.editorReload = async () => {
+    try {
+      const got = await SF.api('/api/editor');
+      if (got.draft) { edit(() => { line = upgrade(got.draft); sel = null; extra.clear(); }); fit(); }
+      showingResult = false; draw(); seek(Math.min(now, 0));
+    } catch (e) { SF.toast(e.message); }
+  };
   SF.editorAdd = async path => { SF.setView('editor'); await open(); await add(path); };
 })();

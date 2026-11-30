@@ -1,0 +1,233 @@
+"""
+router_editor.py - understands editor and settings commands WITHOUT any AI model.
+
+WHY it exists:
+    "cut 2 to 6 minutes", "split at 1:30", "add text WOW at 5 seconds", "make it square",
+    "undo", "export" should work even when no AI is set up, and instantly. router.py calls
+    parse() here for every message; if a rule fits, it returns an intent, else None and the
+    normal AI route continues.
+
+HOW it works:
+    - parse(raw, low) -> {"intent": "editor", "tool": <assistant tool name>, "args": {...}} or None.
+    - execute(intent, run) runs that tool (the same tools the AI uses) and words the answer.
+    - Rules only fire when the message talks about the editor / timeline / video as a whole, and
+      does NOT name a finished clip ("clip 2" is handled by the older rules in router.py).
+
+HOW TO IMPROVE:
+    - Add more phrases (see TESTS in tests/test_forge_control.py) and other languages.
+    - Let one sentence hold two actions ("cut 2 to 6 minutes and add captions").
+"""
+
+import re
+
+from .. import editor
+
+NUM = r"\d+(?::\d+)*(?:\.\d+)?"
+UNIT = r"(?:minutes?|mins?|min|m|seconds?|secs?|sec|s)"
+SPAN = re.compile(rf"(?:from\s+|between\s+)?\b({NUM})\s*({UNIT})?\s*(?:to|-|–|until|till|and|through)\s*({NUM})\s*({UNIT})?\b")
+SCOPE = re.compile(r"\b(?:editor|timeline|the edit|my edit|whole video|entire video|the video|this video|"
+                   r"the whole thing|everything|piece \d+|part \d+)\b")
+CLIPWORDS = re.compile(r"\b(?:clips?|shorts?|reels?)\b")
+
+
+def _seconds(number: str, unit) -> float:
+    """'2' + 'minutes' -> 120. '1:05' -> 65. A unit-less number is seconds."""
+    if ":" in number:
+        total = 0.0
+        for part in number.split(":"):
+            total = total * 60 + float(part)
+        return total
+    value = float(number)
+    return value * 60 if unit and unit.lower().startswith("m") else value
+
+
+def span(low: str):
+    """(start, end) in seconds from '2 to 6 minutes' / '0:30-1:10' / 'from 10 to 20 seconds'."""
+    m = SPAN.search(low)
+    if not m:
+        return None
+    a_num, a_unit, b_num, b_unit = m.groups()
+    a_unit = a_unit or b_unit                      # "2 to 6 minutes": the unit belongs to both
+    a, b = _seconds(a_num, a_unit), _seconds(b_num, b_unit)
+    return (a, b) if b > a else None
+
+
+def _at(low: str):
+    m = re.search(rf"\b(?:at|on|after|from)\s+({NUM})\s*({UNIT})?\b", low)
+    return _seconds(m.group(1), m.group(2)) if m else None
+
+
+def _quoted(raw: str):
+    m = re.search(r"[\"“'`]([^\"”'`]{1,200})[\"”'`]", raw)
+    return m.group(1).strip() if m else None
+
+
+def _piece(low: str):
+    m = re.search(r"\b(?:piece|part|segment|section)\s+(\d{1,2})\b", low)
+    return int(m.group(1)) if m else None
+
+
+def _intent(tool: str, **args) -> dict:
+    return {"intent": "editor", "tool": tool, "args": {k: v for k, v in args.items() if v is not None}}
+
+
+def _format_args(low: str) -> dict:
+    """Shape, size and frame rate named in the text: 'square', '4k', '60 fps'."""
+    args = {}
+    for word, shape in (("square", "1:1"), ("vertical", "9:16"), ("portrait", "4:5"), ("wide", "16:9"),
+                        ("landscape", "16:9"), ("9:16", "9:16"), ("16:9", "16:9"), ("1:1", "1:1"), ("4:5", "4:5")):
+        if re.search(rf"(?<![\w:]){re.escape(word)}(?![\w:])", low):
+            args["shape"] = shape
+            break
+    size = re.search(r"\b(480|720|1080|1440|2160)\s*p?\b|\b(4k|2k|full hd)\b", low)
+    if size:
+        args["size"] = int(size.group(1)) if size.group(1) else {"4k": 2160, "2k": 1440, "full hd": 1080}[size.group(2)]
+    fps = re.search(r"\b(24|25|30|50|60)\s*(?:fps|frames)\b", low)
+    if fps:
+        args["fps"] = int(fps.group(1))
+    return args
+
+
+def parse(raw: str, low: str):
+    """An editor/settings intent, or None."""
+    scoped = bool(SCOPE.search(low))
+    clips = bool(CLIPWORDS.search(low)) and not scoped      # a finished clip: older rules handle it
+
+    # ----- app settings (no scope needed) -----
+    m = re.search(r"\b(?:call you|rename (?:yourself|you)(?: to)?|your name (?:is|should be)|change your name to)\s+[\"“']?([A-Za-z0-9 _-]{1,30})[\"”']?\s*$", raw, re.I)
+    if m:
+        return _intent("set_settings", name=m.group(1).strip())
+    m = re.search(r"\b(?:turn|switch|set)\s+(?:the\s+)?(?:web|internet) search\s+(on|off)\b|\b(enable|disable) (?:the\s+)?(?:web|internet) search\b", low)
+    if m:
+        return _intent("set_settings", web_search=(m.group(1) == "on" or m.group(2) == "enable"))
+    m = re.search(r"\badd (?:the )?folder\s+[\"“']?([A-Za-z]:\\[^\"”']+?|/[^\"”']+?)[\"”']?(?:\s+to (?:my )?(?:video )?folders)?\s*$", raw, re.I)
+    if m:
+        return _intent("set_settings", video_folders=[m.group(1).strip()], _append=True)
+
+    if clips and not re.search(r"\b(?:undo|redo)\b", low):
+        return None
+
+    # ----- undo / redo / clear / state / export -----
+    if re.fullmatch(r"(?:please )?undo(?: (?:that|the last (?:change|edit|action)|it|last))?", low):
+        return _intent("editor_undo")
+    if re.fullmatch(r"(?:please )?redo(?: (?:that|it))?", low):
+        return _intent("editor_redo")
+    if scoped and re.search(r"\b(?:clear|empty|reset|start over)\b", low) and not re.search(r"\btexts?\b|captions?", low):
+        return _intent("editor_clear")
+    if re.search(r"\b(?:what(?:'s| is) (?:on|in)|show|describe|list)\b.*\b(?:timeline|editor|the edit)\b", low):
+        return _intent("editor_state")
+    if re.search(r"\b(?:export|render|save|finish)\b", low) and re.search(r"\b(?:timeline|editor|the edit|my edit)\b", low):
+        intent = _intent("editor_export")
+        intent["before"] = _format_args(low)             # "export in 4k at 60 fps": set the format first
+        return intent
+
+    # ----- cut / keep / remove a time range -----
+    times = span(low)
+    if times and not re.search(r"\b(?:find|search|where|make|create|generate|shorts?)\b", low):
+        if re.search(r"\b(?:remove|delete|cut out|take out|drop|erase)\b", low):
+            return _intent("editor_remove_range", from_seconds=times[0], to_seconds=times[1])
+        if re.search(r"\b(?:cut|keep|trim|only|crop)\b", low):
+            return _intent("editor_keep_range", from_seconds=times[0], to_seconds=times[1])
+
+    # ----- split / delete / move a piece -----
+    if re.search(r"\b(?:split|cut|divide)\b", low) and _at(low) is not None and not times:
+        return _intent("editor_split", at_seconds=_at(low))
+    piece = _piece(low)
+    if piece and re.search(r"\b(?:delete|remove)\b", low):
+        return _intent("editor_delete_piece", piece=piece)
+    m = re.search(r"\bmove\b.*\b(?:piece|part|segment|section)\s+(\d{1,2})\b.*\bto\b.*?\b(?:position\s+|place\s+)?(\d{1,2})\b", low)
+    if m:
+        return _intent("editor_move_piece", piece=int(m.group(1)), to_position=int(m.group(2)))
+
+    # ----- format: shape, size, frame rate, fit -----
+    if scoped or re.search(r"\b(?:make|set|change|export)\b.*\b(?:it|the video|the edit)\b", low):
+        args = _format_args(low)
+        if args and re.search(r"\b(?:make|set|change|use|export|render|switch)\b", low):
+            return _intent("editor_set_format", **args)
+
+    # ----- captions / text -----
+    if scoped and re.search(r"\b(?:captions?|subtitles?)\b", low) and re.search(r"\b(?:add|make|write|generate|create|put)\b", low):
+        return _intent("editor_captions")
+    if scoped and re.search(r"\b(?:remove|clear|delete)\b.*\b(?:texts?|captions?|subtitles?)\b", low):
+        return _intent("editor_clear_texts")
+    quoted = _quoted(raw)
+    if re.search(r"\b(?:add|put|write|show)\b.*\b(?:text|title|words?)\b", low) and (quoted or scoped):
+        words = quoted or re.sub(r"^.*?\b(?:text|title|words?)\b\s*[:=]?\s*", "", raw, flags=re.I)
+        words = re.sub(r"\s+\b(?:at|on|from|to|for)\b\s+\d.*$", "", words).strip(" .\"'")
+        if words:
+            start = _at(low)
+            return _intent("editor_add_text", text=words, start_seconds=start if start is not None else 0.0)
+
+    # ----- transition -----
+    m = re.search(r"\b(" + "|".join(t for t in editor.TRANSITIONS if t != "none") + r")\b.*\btransitions?\b|\btransitions?\b.*\b(?:to|use|=)\s*(" +
+                  "|".join(t for t in editor.TRANSITIONS if t != "none") + r")\b", low)
+    if m and (scoped or "transition" in low):
+        return _intent("editor_transition", kind=m.group(1) or m.group(2))
+    if re.search(r"\b(?:no|remove|without)\b.*\btransitions?\b", low):
+        return _intent("editor_transition", kind="none")
+
+    # ----- looks and speed of the whole video / a piece -----
+    if scoped:
+        from .router import EDIT_WORDS
+        changes = {}
+        for pattern, key, value in EDIT_WORDS:
+            if re.search(pattern, low):
+                changes[key] = value
+        speed = re.search(r"\b(\d(?:\.\d+)?)\s*x\b", low)
+        if speed:
+            changes["speed"] = float(speed.group(1))
+        zoom = re.search(r"\bzoom(?: in)?(?: to| by)?\s*(\d(?:\.\d+)?)\s*x\b", low)
+        if zoom:
+            changes["zoom"] = float(zoom.group(1))
+        if re.search(r"\breverse\b", low):
+            changes["reverse"] = True
+        if changes:
+            return _intent("editor_change", piece=piece, **changes)
+
+    # ----- put a video on the timeline -----
+    if re.search(r"\b(?:add|put|load|open|drop|place|import)\b", low) and re.search(r"\b(?:to|on|in|into)\s+(?:the\s+)?(?:editor|timeline)\b", low):
+        return {"intent": "editor_add", "text": raw, "range": span(low)}
+    return None
+
+
+def summary(data: dict) -> str:
+    """One readable line about the timeline."""
+    t = data.get("timeline") or data
+    if "pieces" not in t:
+        return ""
+    return (f"The timeline now has {len(t['pieces'])} piece(s), {t['total_seconds']:.1f} seconds, "
+            f"{t['shape']} at {t['size']}p.")
+
+
+def execute(intent: dict, run, find_video):
+    """Run an editor intent. `run(tool, **args)` calls a toolbox tool; find_video(text) -> path or None."""
+    if intent["intent"] == "editor_add":
+        video = find_video(intent["text"])
+        if not video:
+            return "I could not find that video. Say its name, or press Browse in the Create tab."
+        start, end = intent.get("range") or (None, None)
+        data = run("editor_add_video", video=video, start_seconds=start, end_seconds=end)
+        return data.get("error") or f"Added it to the editor. {summary(data)}"
+    tool, args = intent["tool"], dict(intent["args"])
+    if intent.get("before"):
+        first = run("editor_set_format", **intent["before"])
+        if "error" in first:
+            return first["error"]
+    if args.pop("_append", False):                                   # add a folder to the existing list
+        current = run("app_state").get("settings", {}).get("video_folders", [])
+        args["video_folders"] = list(current) + [f for f in args["video_folders"] if f not in current]
+    data = run(tool, **args)
+    if "error" in data:
+        return data["error"]
+    if tool == "editor_state":
+        t = data
+        if not t["pieces"]:
+            return "The timeline is empty."
+        lines = [f"{p['piece']}. {p['file']} ({p['seconds']} s)" for p in t["pieces"]]
+        return summary(data) + "\n" + "\n".join(lines)
+    if data.get("started"):
+        return {"editor_export": "Exporting the edit. It will appear in the project **Edits**.",
+                "editor_captions": "Writing captions from the speech. They will appear on the timeline."}.get(tool, "Started.")
+    if tool == "set_settings":
+        return "Done. Changed: " + ", ".join(data.get("changed", [])) + "."
+    return ("Done. " + summary(data)).strip()

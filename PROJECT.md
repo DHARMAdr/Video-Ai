@@ -545,6 +545,9 @@ Newer parts: `topics.py` (topic changes), `follow.py` (moving crop), `find/` (fi
 | `shortsforge/find/moments.py`, `engine.py` | NEW v0.9.0: combines clues into moments, picks start/end, makes the clips |
 | `shortsforge/games/valorant_agents.json` | NEW v0.9.0: agent names and spellings |
 | `shortsforge/app/findapi.py`, `app/static/find.js` | NEW v0.9.0: the Find screen |
+| `shortsforge/timeline_ops.py` | NEW v0.14.0: every editing action as a plain function (keep/remove range, split, move, change, text, overlay, music, format) plus the `Draft` with undo/redo. Used by Forge and tested alone |
+| `shortsforge/combine.py`, `savepc.py` | NEW v0.13.0: all shorts to one editable timeline; copy clips to Videos\\ShortsForge |
+| `shortsforge/app/router_editor.py` | NEW v0.14.0: editor/settings commands understood without any AI ("cut 2 to 6 minutes") |
 | `shortsforge/editor_layers.py` | NEW v0.9.0: overlays, stickers, green screen, keyframes, extra sounds |
 | `tests/test_find.py` | NEW v0.9.0: finder tests on a drawn game video, safety tests |
 | `shortsforge/picture.py` | NEW v0.12.0: finds the game picture inside black borders; all kill-feed measures use it |
@@ -791,6 +794,16 @@ on your PC, send the error text to Claude together with this file.
   sizes up to 4K and 24/25/50 fps, captions follow the picture shape, Forge commands "save clip 2 to my PC" and
   "combine all my shorts". Tests: `tests/test_v013.py` (10, includes real ffmpeg renders). Not tested by me: the
   Windows window (save button, Explorer opening) until the build is run on your PC.
+
+- **2026-11-30, v0.14.0** - Requested: Forge must control the whole app (every tab, settings, finding videos, editing)
+  by text or voice; voice must appear as text in Forge's box first. New: `timeline_ops.py` (shared editing engine with
+  undo/redo), 20 `editor_*` tools plus `app_state` and `set_settings` for the AI, `router_editor.py` (the same
+  commands with no AI), a **command bar on every screen** (type or microphone; spoken words show in the bar for a moment,
+  then run), the editor window reloads when Forge changes the timeline, editor sizes/frame rates match the new options.
+  Fixed (found by the mock run): "find my video ..." crashed with a server error since v0.12 (a tool argument called
+  `name` clashed inside the router). Tests: `tests/test_timeline_ops.py` (9), `tests/test_forge_control.py` (4, a full
+  mock session through the real server: settings, find, add, cut, text, undo, export, voice, phone limits) and a real
+  browser run (Chromium) with no page errors. Full older suite: 165 tests, only the OpenCV-5 sandbox error remained after fixing one label test. Not tested by me: a real microphone, the Windows window.
 
 *(Add a new line here every time something changes.)*
 
