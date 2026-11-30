@@ -97,7 +97,7 @@
   #view-editor { max-width: none; }
   .ebar h1 { margin: 0 12px 0 0; }
   .ebar select { width: auto; max-width: 100%; }
-  #view-editor .etools button { padding-left: 10px; padding-right: 10px; }
+  #view-editor .etools button:not(.ico) { padding-left: 10px; padding-right: 10px; }
   .emain { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 340px); gap: 14px; margin: 10px 0; }
   .eside { max-height: max(300px, calc(100vh - 500px)); overflow: auto; }
   .estage { position: relative; overflow: hidden; background: #000; margin: 0 auto 8px; height: max(220px, calc(100vh - 560px)); max-width: 100%; aspect-ratio: 9 / 16; container-type: size; }
@@ -333,6 +333,74 @@
     input, select, textarea { font-size: 16px; }   /* stops iPhones zooming in on focus */
   }
   @media (prefers-reduced-motion: reduce) { .clip.flash, .bar i, .typing i { animation: none; } }
+
+  /* ---------- v0.15: depth ("3D") look, icons and tips ----------
+     WHY: you asked for a more digital, solid look. Every raised thing gets a light top edge and a soft
+     shadow underneath; pressed things sink. All colours come from the variables above so light and dark
+     mode both work. HOW TO IMPROVE: tune --lift for stronger or flatter depth. */
+  :root { --hi: rgba(255,255,255,.7); --lo: rgba(20,30,34,.20); --lo-soft: rgba(20,30,34,.10); --lift: 1; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --hi: rgba(255,255,255,.08); --lo: rgba(0,0,0,.55); --lo-soft: rgba(0,0,0,.35); } }
+  :root[data-theme="dark"] { --hi: rgba(255,255,255,.08); --lo: rgba(0,0,0,.55); --lo-soft: rgba(0,0,0,.35); }
+  body { background:
+      radial-gradient(1100px 520px at 18% -8%, color-mix(in srgb, var(--leader) 10%, transparent), transparent 70%),
+      radial-gradient(900px 600px at 100% 0%, color-mix(in srgb, var(--ink) 7%, transparent), transparent 70%),
+      var(--bench); background-attachment: fixed; }
+  button, select, input, textarea { transition: transform .08s ease, box-shadow .12s ease, background .12s ease; }
+  button { background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 80%, #fff) 0%, var(--panel) 55%, color-mix(in srgb, var(--panel) 90%, #000) 100%);
+           border-color: color-mix(in srgb, var(--ink) 55%, transparent);
+           box-shadow: inset 0 1px 0 var(--hi), 0 2px 0 var(--lo), 0 8px 14px -8px var(--lo); }
+  button:hover:not(:disabled) { background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 70%, #fff) 0%, color-mix(in srgb, var(--panel) 94%, #000) 100%); transform: translateY(-1px);
+           box-shadow: inset 0 1px 0 var(--hi), 0 3px 0 var(--lo), 0 12px 18px -8px var(--lo); }
+  button:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 2px 4px var(--lo), 0 0 0 var(--lo); }
+  button.primary, .primary { background: linear-gradient(180deg, var(--leader-hi), var(--leader) 60%, color-mix(in srgb, var(--leader) 85%, #000)); color: var(--on-leader); }
+  button.quiet { background: transparent; box-shadow: none; }
+  button[aria-pressed="true"] { box-shadow: inset 0 2px 5px var(--lo); background: color-mix(in srgb, var(--leader) 35%, var(--panel)); }
+  input, select, textarea { box-shadow: inset 0 2px 4px var(--lo-soft), 0 1px 0 var(--hi); }
+  .card, .tl, .clip, .eside, .dock form, .dock .reply, .welcome {
+      box-shadow: inset 0 1px 0 var(--hi), 0 1px 0 var(--lo-soft), 0 14px 28px -16px var(--lo), 0 3px 6px -2px var(--lo-soft); }
+  .clip { transition: transform .18s ease, box-shadow .18s ease; }
+  @media (hover: hover) and (min-width: 861px) { .clip:hover { transform: perspective(1100px) rotateX(1.2deg) translateY(-3px); box-shadow: inset 0 1px 0 var(--hi), 0 22px 34px -18px var(--lo); } }
+  .rail, nav.rail { background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 85%, #fff), var(--panel) 40%, color-mix(in srgb, var(--panel) 92%, #000)); box-shadow: 6px 0 22px -14px var(--lo), inset -1px 0 0 var(--hi); }
+  .tab[aria-current="page"] { box-shadow: inset 0 1px 0 var(--hi), 0 3px 0 var(--lo), 0 10px 16px -8px var(--lo); }
+  .estage { background: #05080a; border: 1px solid #000; border-radius: 10px; padding: 6px;
+            box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), inset 0 10px 30px rgba(0,0,0,.65), 0 18px 34px -16px var(--lo), 0 0 0 5px color-mix(in srgb, var(--ink) 18%, var(--panel)); }
+  .tl { background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 94%, #000), var(--panel)); }
+
+  .tab .badge { margin-left: auto; min-width: 10px; height: 10px; border-radius: 50%; background: var(--leader); box-shadow: 0 0 0 3px color-mix(in srgb, var(--leader) 30%, transparent); animation: pulse 1.4s infinite; }
+  .tab .badge.bad { background: #d6453d; box-shadow: 0 0 0 3px rgba(214,69,61,.3); animation: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .tab .badge { animation: none; } }
+  .tab { display: flex; align-items: center; gap: 10px; }
+  .job { border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; background: var(--panel); box-shadow: inset 0 1px 0 var(--hi), 0 10px 20px -16px var(--lo); }
+  .job h3 { margin: 0 0 6px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+  .job .st { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--rule); }
+  .job .st.running { background: color-mix(in srgb, var(--leader) 40%, transparent); } .job .st.error { background: rgba(214,69,61,.2); }
+  .job pre, .errbox pre { margin: 0; max-height: 220px; overflow: auto; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; background: #0e1417; color: #cfe0d8; padding: 8px 10px; border-radius: 6px; }
+  .errbox { border: 1px solid rgba(214,69,61,.6); border-radius: 10px; padding: 10px 12px; background: color-mix(in srgb, #d6453d 8%, var(--panel)); }
+  dialog#eHelp { max-height: 86vh; overflow: auto; } dialog#eHelp table { border-spacing: 0 4px; } dialog#eHelp td { padding: 2px 10px 2px 0; }
+  .view h2 { margin-top: 22px; }
+  .elib { display: grid; gap: 8px; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); padding: 8px 10px; margin-bottom: 10px;
+          box-shadow: inset 0 1px 0 var(--hi), 0 10px 20px -14px var(--lo); }
+  .libtabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .libtabs button[aria-selected="true"] { background: color-mix(in srgb, var(--leader) 55%, var(--panel)); box-shadow: inset 0 2px 5px var(--lo); }
+  .libgrid { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; scrollbar-width: thin; }
+  .libgrid .chip { flex: none; min-width: 96px; max-width: 160px; height: 66px; flex-direction: column; justify-content: center; text-align: center; white-space: normal; font-size: 12.5px; line-height: 1.2; padding: 6px 8px; }
+  .libgrid .chip svg.i { width: 22px; height: 22px; }
+  svg.i { width: 18px; height: 18px; flex: none; }
+  button[data-icon], .tool { display: inline-flex; align-items: center; gap: 7px; }
+  button.ico { width: 38px; min-width: 38px; padding: 0; justify-content: center; }
+  button.ico svg.i { width: 19px; height: 19px; }
+  button.transport { width: 46px; height: 46px; border-radius: 50%; }
+  .ebar .tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ebar .tools select { height: 40px; width: 150px; }
+  .etools { gap: 6px; align-items: center; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel);
+            box-shadow: inset 0 1px 0 var(--hi), 0 10px 20px -14px var(--lo); }
+  .etools .sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--rule); }
+  #sfTip { position: fixed; z-index: 100; pointer-events: none; display: flex; gap: 8px; align-items: center; max-width: 300px;
+           background: #11181b; color: #f1f5f2; font-size: 12.5px; line-height: 1.3; padding: 6px 9px; border-radius: 7px; border: 1px solid #364044;
+           box-shadow: 0 10px 22px rgba(0,0,0,.4); }
+  #sfTip[hidden] { display: none; }
+  #sfTip kbd { font: 600 11.5px/1 ui-monospace, Consolas, monospace; background: #2b3438; border: 1px solid #4a565b; border-bottom-width: 2px; border-radius: 4px; padding: 3px 5px; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -348,6 +416,7 @@
       <button class="tab" data-view="editor" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 4a3 3 0 100 6 3 3 0 000-6zM6 14a3 3 0 100 6 3 3 0 000-6zM8.5 8.5L20 18M8.5 15.5L20 6"/></svg>Editor</button>
       <button class="tab" data-view="teach" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 8l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5"/></svg>Teach</button>
       <button class="tab" data-view="ask" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="askname">Ask Forge</span></button>
+      <button class="tab" data-view="activity" type="button" data-icon="activity"><span class="tabname">Activity</span><span class="badge" id="actBadge" hidden></span></button>
     </nav>
     <div class="railfoot">
       <button type="button" class="open-settings">Settings</button>
@@ -489,27 +558,43 @@
     </section>
 
     <!-- ---------- EDITOR ---------- -->
+    <section class="view" id="view-activity" hidden>
+      <h1>Activity</h1>
+      <p class="hint">Everything the app is doing right now, and anything that went wrong. If something fails, press
+        <b>Copy error report</b> and paste it to Claude: it has the version, your settings (no keys), the error details and the task logs.</p>
+      <div class="wrap">
+        <button type="button" class="primary" id="actCopy" data-icon="clipboard-copy">Copy error report</button>
+        <button type="button" class="quiet" id="actClear" data-icon="eraser">Clear errors</button>
+        <span id="actMsg" class="hint" role="status" style="margin:0"></span>
+      </div>
+      <h2>Tasks</h2>
+      <div id="actJobs" class="stack"></div>
+      <h2>Errors</h2>
+      <div id="actErrors" class="stack"></div>
+    </section>
     <section class="view" id="view-editor" hidden>
       <div class="ebar wrap">
         <h1>Editor</h1>
-        <button type="button" class="primary" id="eAdd">Add video</button>
-        <button type="button" id="eAddImage">Add picture</button>
-        <button type="button" id="eAddOverlay">Add video on top</button>
-        <button type="button" id="eAddText">Add text</button>
-        <button type="button" id="eAddAudio">Add sound</button>
-        <button type="button" id="eAddVoice">Text to speech</button>
-        <select id="eSticker" aria-label="Add a sticker"></select>
-        <button type="button" id="eCaptions">Auto captions</button>
-        <select id="eKnown" aria-label="Add a video found on this PC"></select>
-        <button type="button" class="quiet" id="eKeysHelp">Shortcuts</button>
+        <div class="tools" role="toolbar" aria-label="Add to the timeline">
+          <button type="button" class="primary tool" id="eAdd" data-icon="film" data-tip="Add a video" data-key="Ctrl+I">Add video</button>
+          <button type="button" class="tool ico" id="eAddImage" data-icon="image" data-tip="Add a picture">Add picture</button>
+          <button type="button" class="tool ico" id="eAddOverlay" data-icon="picture-in-picture-2" data-tip="Put another video on top (picture-in-picture)">Video on top</button>
+          <button type="button" class="tool ico" id="eAddText" data-icon="type" data-tip="Add text at the red line">Text</button>
+          <button type="button" class="tool ico" id="eAddAudio" data-icon="music" data-tip="Add a sound or music file">Sound</button>
+          <button type="button" class="tool ico" id="eAddVoice" data-icon="mic" data-tip="Turn words into a voice (text to speech)">Voice</button>
+          <button type="button" class="tool ico" id="eCaptions" data-icon="captions" data-tip="Write captions from the speech">Captions</button>
+          <select id="eSticker" aria-label="Add a sticker" data-tip="Add a sticker"></select>
+          <select id="eKnown" aria-label="Add a video found on this PC" data-tip="Add a video found on this PC"></select>
+        </div>
+        <button type="button" class="quiet tool ico" id="eKeysHelp" data-icon="keyboard" data-tip="See and change the keyboard shortcuts" data-key="?">Shortcuts</button>
       </div>
       <div class="emain">
         <div class="eleft">
           <div class="estage" id="eStage"><video id="eVideo" preload="auto" playsinline></video><div id="eLayers"></div></div>
           <div class="wrap">
-            <button type="button" id="ePlay">Play</button>
+            <button type="button" class="ico transport" id="ePlay" data-icon="play" data-tip="Play / pause" data-key="Space">Play</button>
             <span id="eTime" class="hint" style="margin:0">0:00.0 / 0:00.0</span>
-            <button type="button" id="eFull" class="quiet">Full screen</button>
+            <button type="button" id="eFull" class="quiet ico" data-icon="maximize" data-tip="Full screen preview" data-key="Ctrl+Shift+F">Full screen</button>
           </div>
         </div>
         <div class="eside stack">
@@ -526,18 +611,41 @@
             <div class="wrap"><button type="button" id="eMusic">Choose background music</button><button type="button" class="quiet" id="eNoMusic">Remove</button><span id="eMusicName" class="hint" style="margin:0"></span></div>
           </details>
           <label class="field"><span>Title (optional)</span><input type="text" id="eTitle"></label>
-          <div class="wrap"><button type="button" id="ePreview">Quick preview</button><button type="button" class="primary" id="eExport">Export</button></div>
+          <div class="wrap"><button type="button" id="ePreview" data-icon="eye" data-tip="Make a small quick preview">Quick preview</button><button type="button" class="primary" id="eExport" data-icon="download" data-tip="Render the finished video" data-key="Ctrl+E">Export</button></div>
           <p class="hint" id="eMsg" role="status" style="margin:0"></p>
         </div>
       </div>
-      <div class="wrap etools">
-        <button type="button" id="eUndo" title="Ctrl+Z">Undo</button><button type="button" id="eRedo" title="Ctrl+Shift+Z">Redo</button>
-        <button type="button" id="eSplit" title="Ctrl+B">Split</button><button type="button" id="eDelLeft" title="Q">Cut left</button><button type="button" id="eDelRight" title="W">Cut right</button>
-        <button type="button" id="eCopy">Duplicate</button><button type="button" id="eDelete" title="Delete">Delete</button><button type="button" id="eFreeze">Freeze frame</button>
-        <button type="button" id="eGroup" title="Ctrl+G">Group</button><button type="button" id="eCompound" title="Alt+G">Compound clip</button>
-        <button type="button" id="eSnap" aria-pressed="true" title="N">Snap on</button>
-        <button type="button" id="eZoomOut" aria-label="Zoom timeline out">−</button><button type="button" id="eZoomIn" aria-label="Zoom timeline in">+</button><button type="button" id="eZoomFit" title="Shift+Z">Fit</button>
-        <button type="button" class="quiet" id="eNew">Clear all</button>
+      <div class="wrap elib" id="eLib" aria-label="Library">
+        <div class="libtabs" role="tablist">
+          <button type="button" role="tab" data-lib="media" data-icon="film" data-tip="Videos found on this PC">Media</button>
+          <button type="button" role="tab" data-lib="looks" data-icon="wand-sparkles" data-tip="Ready-made looks for the selected piece">Looks</button>
+          <button type="button" role="tab" data-lib="text" data-icon="type" data-tip="Text styles: click to add at the red line">Text</button>
+          <button type="button" role="tab" data-lib="stickers" data-icon="smile" data-tip="Stickers">Stickers</button>
+          <button type="button" role="tab" data-lib="filters" data-icon="palette" data-tip="Colour filters for the selected piece">Filters</button>
+          <button type="button" role="tab" data-lib="effects" data-icon="sparkles" data-tip="Effects for the selected piece">Effects</button>
+          <button type="button" role="tab" data-lib="transitions" data-icon="blend" data-tip="Transition between pieces">Transitions</button>
+        </div>
+        <div class="libgrid" id="eLibGrid" role="tabpanel"></div>
+      </div>
+      <div class="wrap etools" role="toolbar" aria-label="Edit the timeline">
+        <button type="button" class="ico" id="eUndo" data-icon="undo-2" data-tip="Undo" data-key="Ctrl+Z">Undo</button>
+        <button type="button" class="ico" id="eRedo" data-icon="redo-2" data-tip="Redo" data-key="Ctrl+Shift+Z">Redo</button>
+        <span class="sep"></span>
+        <button type="button" class="ico" id="eSplit" data-icon="scissors" data-tip="Split at the red line" data-key="Ctrl+B">Split</button>
+        <button type="button" class="ico" id="eDelLeft" data-icon="arrow-left-to-line" data-tip="Delete everything left of the red line" data-key="Q">Cut left</button>
+        <button type="button" class="ico" id="eDelRight" data-icon="arrow-right-to-line" data-tip="Delete everything right of the red line" data-key="W">Cut right</button>
+        <button type="button" class="ico" id="eCopy" data-icon="copy" data-tip="Duplicate the selected piece">Duplicate</button>
+        <button type="button" class="ico" id="eDelete" data-icon="trash-2" data-tip="Delete the selected piece" data-key="Delete">Delete</button>
+        <button type="button" class="ico" id="eFreeze" data-icon="snowflake" data-tip="Freeze frame: hold the picture still">Freeze frame</button>
+        <span class="sep"></span>
+        <button type="button" class="ico" id="eGroup" data-icon="group" data-tip="Group the selected items" data-key="Ctrl+G">Group</button>
+        <button type="button" class="ico" id="eCompound" data-icon="layers" data-tip="Make a compound clip" data-key="Alt+G">Compound clip</button>
+        <button type="button" class="ico" id="eSnap" aria-pressed="true" data-icon="magnet" data-tip="Snapping on / off" data-key="N">Snap on</button>
+        <span class="sep"></span>
+        <button type="button" class="ico" id="eZoomOut" data-icon="zoom-out" data-tip="Zoom the timeline out" data-key="Ctrl+-">Zoom out</button>
+        <button type="button" class="ico" id="eZoomIn" data-icon="zoom-in" data-tip="Zoom the timeline in" data-key="Ctrl+=">Zoom in</button>
+        <button type="button" class="ico" id="eZoomFit" data-icon="maximize-2" data-tip="Fit the whole timeline" data-key="Shift+Z">Fit</button>
+        <button type="button" class="quiet ico" id="eNew" data-icon="eraser" data-tip="Clear everything on the timeline" data-key="Ctrl+N">Clear all</button>
         <span id="eTotal" class="hint" style="margin:0"></span>
       </div>
       <div class="tl" id="eScroll"><div id="eTracks"></div></div>
@@ -974,7 +1082,7 @@
           strip.classList.add('finished'); $('#jobtext').textContent = 'Finished.';
           onDone(j.result || {});
         } else {
-          strip.classList.add('failed'); $('#jobtext').textContent = 'Stopped: ' + (j.error || 'something went wrong.');
+          strip.classList.add('failed'); $('#jobtext').textContent = 'Stopped: ' + (j.error || 'something went wrong.') + ' Open Activity to copy the error report.'; refreshActivity();
           log.hidden = false;
         }
       } catch (e) { setBusy(false); $('#jobtext').textContent = e.message; $('#jobclose').hidden = false; }
@@ -1263,6 +1371,12 @@
   function runUi(a) {
     if (a.do === 'open') {
       if (a.screen === 'settings') openSettings(); else setView(a.screen);
+    } else if (a.do === 'editor_run') {
+      if (window.SF.editorRun) { setView('editor'); const done = window.SF.editorRun(a.action); toast(done ? 'Pressed: ' + done : 'No editor action matches "' + a.action + '"'); }
+    } else if (a.do === 'editor_keys_reload') {
+      if (window.SF.editorKeysReload) window.SF.editorKeysReload();
+    } else if (a.do === 'copy_report') {
+      if (window.SF.copyReport) window.SF.copyReport();
     } else if (a.do === 'editor_reload') {
       if (window.SF.editorReload) window.SF.editorReload();
     } else if (a.do === 'refresh') {
@@ -1288,6 +1402,45 @@
     if ($('#dock').hidden) return;
     const box = $('#dockReply'); box.textContent = String(e.detail).replace(/[*_`#]/g, '').slice(0, 400); box.hidden = false;
   });
+
+  // ---- Activity: live tasks, errors, copyable report ---------------------------------------------------
+  const copyText = async text => {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* the app window may block it */ }
+    const box = document.createElement('textarea'); box.value = text; box.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(box); box.select(); let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    box.remove(); return ok;
+  };
+  async function copyReport(note) {
+    try {
+      const { text } = await api('/api/report');
+      const ok = await copyText(text);
+      toast(ok ? 'Error report copied. Paste it to Claude.' : 'Could not copy. Open Activity and select the text.');
+      if (note) note.textContent = ok ? 'Copied ' + new Date().toLocaleTimeString() : 'Copy was blocked';
+      return text;
+    } catch (e) { toast(e.message); }
+  }
+  async function refreshActivity() {
+    try {
+      const a = await api('/api/activity');
+      const badge = $('#actBadge');
+      badge.hidden = !(a.working || a.errors.length); badge.classList.toggle('bad', !a.working && a.errors.length > 0);
+      badge.title = a.working ? 'Working: ' + a.working_on : a.errors.length + ' error(s)';
+      if (view !== 'activity') return;
+      $('#actJobs').innerHTML = a.jobs.length ? a.jobs.map(j => `<div class="job"><h3>${esc(j.kind)} <span class="st ${j.status}">${j.status === 'running' ? 'working ' + j.seconds + ' s' : j.status}</span> <span class="hint" style="margin:0">${esc(j.started)}</span></h3>
+          ${j.error ? `<p style="margin:0 0 6px"><b>${esc(j.error)}</b></p>` : ''}<pre>${esc(j.log.join('\n')) || '(no messages yet)'}</pre></div>`).join('') : '<p class="hint">Nothing has run yet.</p>';
+      $('#actErrors').innerHTML = a.errors.length ? a.errors.map(e => `<div class="errbox"><b>${esc(e.where)}</b>${e.count > 1 ? ' x' + e.count : ''} <span class="hint" style="margin:0">${esc(e.time)}</span>
+          <p style="margin:4px 0">${esc(e.message)}</p>${e.trace ? `<pre>${esc(e.trace)}</pre>` : ''}</div>`).join('') : '<p class="hint">No errors. Good.</p>';
+    } catch (e) { /* the window is closing or the app is busy */ }
+  }
+  setInterval(refreshActivity, 2500); addEventListener('sf:view', refreshActivity);
+  $('#actCopy').addEventListener('click', () => copyReport($('#actMsg')));
+  $('#actClear').addEventListener('click', async () => { await api('/api/clear_errors', {}); refreshActivity(); });
+  // errors inside the page itself also go to the log
+  const sendClientError = (where, message, stack) => { try { fetch('/api/clienterror?t=' + encodeURIComponent(token), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ where, message, stack }) }); } catch (e) { /* nothing more to do */ } };
+  addEventListener('error', e => sendClientError(`${(e.filename || '').split('/').pop()}:${e.lineno}`, e.message, e.error && e.error.stack));
+  addEventListener('unhandledrejection', e => sendClientError('promise', String(e.reason && e.reason.message || e.reason), e.reason && e.reason.stack));
+  window.SF = Object.assign(window.SF || {}, { copyReport, copyText, refreshActivity });   // the other scripts load after this one
   function autosize() { const t = $('#chatInput'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; }
   $('#chatInput').addEventListener('input', autosize);
   $('#chatInput').addEventListener('keydown', e => {
@@ -1471,8 +1624,8 @@
   });
 
   // Shared helpers for the other screens (teach.js, voice.js, editor.js).
-  window.SF = { api, esc, tc, toast, setView, startTask, openProject, send: t => send(t), token,
-                info: () => info, project: () => current };
+  window.SF = Object.assign(window.SF || {}, { api, esc, tc, toast, setView, startTask, openProject, send: t => send(t), token,
+                info: () => info, project: () => current });
 
   function renderNames() { $$('.askname').forEach(el => el.textContent = 'Ask ' + (info.assistant_name || 'Forge')); }
 

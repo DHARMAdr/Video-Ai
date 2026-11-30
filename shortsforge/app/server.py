@@ -49,6 +49,7 @@ HOW TO IMPROVE:
     - Add a Cancel route once the work runs in a separate process.
 """
 
+import traceback
 import json
 import mimetypes
 import os
@@ -92,6 +93,9 @@ class AppState:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self.token = secrets.token_urlsafe(16)    # secret, new on every start
         self.jobs = JobManager()
+        from ..report import ErrorLog
+        self.errors = ErrorLog(self.out_dir / "_errors.log")      # feeds the Activity screen and the error report
+        self.jobs.on_error = self.errors.add
         self.settings = Settings(self.out_dir / "_settings.json")
         self.local_ai = LocalAI()                 # the built-in offline model
         self.settings.local_ready = self.local_ai.installed
@@ -103,6 +107,7 @@ class AppState:
         self.chat_file = self.out_dir / "_chat.json"
         self.memory = Memory(self.out_dir / "_memory.json")
         self.feedback_file = self.out_dir / "_feedback.jsonl"
+        self.ui_keys = []                         # the editor's current keyboard shortcuts (sent by the window)
 
 
 # ---------------------------------------------------------------------------
@@ -444,6 +449,7 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             except ValueError as exc:
                 self._fail(400, str(exc))
             except Exception as exc:
+                state.errors.add(f"GET {self.path.split('?')[0]}", str(exc), traceback.format_exc())
                 self._fail(500, str(exc))
 
         def _route_get(self):
@@ -463,6 +469,14 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                                    "model_bundled": paths.has_bundled_model("small"),
                                    "assistant_ready": state.settings.configured(),
                                    "assistant_name": state.settings.data.get("name", "Forge")})
+            if route == "/api/shortcuts":
+                return self._json({"keys": state.ui_keys, "overrides": state.settings.data.get("shortcuts", {})})
+            if route == "/api/activity":
+                from .. import report
+                return self._json(report.activity(state))
+            if route == "/api/report":
+                from .. import report
+                return self._json({"text": report.build(state)})
             if route == "/api/job":
                 try:
                     return self._json(state.jobs.snapshot((q.get("id") or [""])[0],
@@ -626,6 +640,7 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 self.close_connection = True            # an unread body must not confuse the next request
                 self._fail(400, str(exc))
             except Exception as exc:
+                state.errors.add(f"POST {self.path.split('?')[0]}", str(exc), traceback.format_exc())
                 self.close_connection = True
                 self._fail(500, str(exc))
 
@@ -682,6 +697,23 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             if route == "/api/rerender":
                 job = state.jobs.start("rerender", make_rerender_job(state, payload))
                 return self._json({"job": job.id})
+            if route == "/api/shortcuts":                # the editor tells us its keys; keys can be changed or reset
+                if isinstance(payload.get("keys"), list):
+                    state.ui_keys = [{"key": str(k.get("key", ""))[:30], "label": str(k.get("label", ""))[:80]}
+                                     for k in payload["keys"][:200] if isinstance(k, dict)]
+                if isinstance(payload.get("set"), dict):
+                    state.settings.update({"shortcuts": {str(payload["set"]["label"])[:80]: str(payload["set"]["key"])[:30]}})
+                if payload.get("reset"):
+                    state.settings.data["shortcuts"] = {}
+                    state.settings.update({})
+                return self._json({"overrides": state.settings.data.get("shortcuts", {})})
+            if route == "/api/clienterror":              # an error inside the page (JavaScript)
+                state.errors.add("window: " + str(payload.get("where", ""))[:100], str(payload.get("message", "")),
+                                 str(payload.get("stack", "")))
+                return self._json({"ok": True})
+            if route == "/api/clear_errors":
+                state.errors.clear()
+                return self._json({"ok": True})
             if route == "/api/reexport_all":
                 job = state.jobs.start("reexport", make_reexport_all_job(state, payload))
                 return self._json({"job": job.id})

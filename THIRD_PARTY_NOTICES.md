@@ -35,3 +35,7 @@ The model file `models/pphumanseg.onnx`, downloaded while the app is built, is f
 Model Zoo (https://github.com/opencv/opencv_zoo, models/human_segmentation_pphumanseg),
 originally PaddleSeg by PaddlePaddle. Licensed under the Apache License 2.0
 (https://www.apache.org/licenses/LICENSE-2.0). It is used unchanged.
+
+
+## Lucide icons (v0.15.0)
+The small icons in the window (shortsforge/app/static/icons.js) come from Lucide, https://lucide.dev, ISC licence. Copyright (c) Lucide Contributors, and for parts derived from Feather, Copyright (c) 2013-2022 Cole Bemis.

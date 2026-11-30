@@ -547,6 +547,8 @@ Newer parts: `topics.py` (topic changes), `follow.py` (moving crop), `find/` (fi
 | `shortsforge/app/findapi.py`, `app/static/find.js` | NEW v0.9.0: the Find screen |
 | `shortsforge/timeline_ops.py` | NEW v0.14.0: every editing action as a plain function (keep/remove range, split, move, change, text, overlay, music, format) plus the `Draft` with undo/redo. Used by Forge and tested alone |
 | `shortsforge/combine.py`, `savepc.py` | NEW v0.13.0: all shorts to one editable timeline; copy clips to Videos\\ShortsForge |
+| `shortsforge/report.py` | NEW v0.15.0: error log, Activity data, the copyable error report (secrets hidden) |
+| `shortsforge/app/static/icons.js` | NEW v0.15.0: Lucide icons (ISC licence) + tooltip box with shortcut keys; `data-icon`, `data-tip`, `data-key`, class `ico` |
 | `shortsforge/app/router_editor.py` | NEW v0.14.0: editor/settings commands understood without any AI ("cut 2 to 6 minutes") |
 | `shortsforge/editor_layers.py` | NEW v0.9.0: overlays, stickers, green screen, keyframes, extra sounds |
 | `tests/test_find.py` | NEW v0.9.0: finder tests on a drawn game video, safety tests |
@@ -804,6 +806,22 @@ on your PC, send the error text to Claude together with this file.
   `name` clashed inside the router). Tests: `tests/test_timeline_ops.py` (9), `tests/test_forge_control.py` (4, a full
   mock session through the real server: settings, find, add, cut, text, undo, export, voice, phone limits) and a real
   browser run (Chromium) with no page errors. Full older suite: 165 tests, only the OpenCV-5 sandbox error remained after fixing one label test. Not tested by me: a real microphone, the Windows window.
+
+- **2026-11-30, v0.15.0** - Requested: symbols instead of word buttons, tips with shortcuts, CapCut-like studio, 3D
+  look, every process visible, a copyable error report, Forge controlling shortcuts too. New: icons.js (71 Lucide
+  icons) and tooltips (name + key) on the whole editor toolbar, raised/bevelled "3D" look with light and dark
+  support, a one-row icon toolbar, round play button, monitor-style preview frame; **Activity screen** (live tasks
+  with log tails, error list, red/yellow status dot on the tab) and **Copy error report** (version, computer,
+  settings without keys, errors with full traceback, task logs, editor summary, and a ready sentence for Claude);
+  page (JavaScript) errors are logged too (`/api/clienterror`); shortcuts: CapCut preset, **Change** button per
+  action in the Shortcuts dialog, saved in settings, **Back to the CapCut keys**; Forge tools `press_editor_action`,
+  `list_shortcuts`, `set_shortcut`, `reset_shortcuts`, `get_error_report`, and typed/spoken phrases for them
+  ("change the shortcut for split to S", "zoom the timeline in", "copy the error report", "show errors").
+  Fixed: Forge no longer jumps to the editor for non-editing commands. Tests: `tests/test_ui_assets.py` (icons,
+  element ids, script syntax), 4 more in `test_forge_control.py`, a real Chromium run (tips, shortcut change by
+  chat, Activity, clipboard). Also a **Library panel** under the preview (Media, Looks, Text styles,
+  Stickers, Filters, Effects, Transitions: one click applies to the selected piece or to all). Not done yet: live
+  thumbnails inside the library and a templates tab. Full suite: 173 tests, only the OpenCV-5 sandbox error. Not tested by me: the Windows window.
 
 *(Add a new line here every time something changes.)*
 

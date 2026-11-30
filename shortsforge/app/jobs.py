@@ -47,6 +47,7 @@ class JobManager:
     def __init__(self):
         self.jobs = {}
         self._lock = threading.Lock()
+        self.on_error = None             # optional function(kind, friendly_text, traceback): the error log listens here
 
     def start(self, kind: str, func) -> Job:
         """Run func(log) in a thread. Refuses if another job is still running."""
@@ -62,8 +63,11 @@ class JobManager:
                 job.status = "done"
             except Exception as exc:                       # show every failure in the window
                 job.error = _friendly(exc)
-                job.write(traceback.format_exc())          # full details stay in the log
+                trace = traceback.format_exc()
+                job.write(trace)                           # full details stay in the log
                 job.status = "error"
+                if self.on_error:
+                    self.on_error(f"task: {kind}", job.error, trace)
 
         threading.Thread(target=runner, daemon=True).start()
         return job

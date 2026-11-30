@@ -169,7 +169,7 @@ _CLIPS = {"type": "array", "items": {"type": "integer"}, "description": "Clip nu
 
 TOOLS += [
     _tool("open_screen", "Show a screen of the app to the user.",
-          {"screen": {"type": "string", "enum": ["create", "clips", "find", "teach", "editor", "ask", "settings"]}},
+          {"screen": {"type": "string", "enum": ["create", "clips", "find", "teach", "editor", "ask", "settings", "activity"]}},
           ["screen"]),
     _tool("set_options", "Change the choices on the Create screen, or the dark/light theme.",
           {"mode": {"type": "string", "enum": ["talk", "game"]}, "count": _INT,
@@ -257,6 +257,17 @@ TOOLS += [
     _tool("editor_redo", "Redo what was undone."),
     _tool("editor_clear", "Empty the whole editor timeline (can be undone)."),
     _tool("editor_export", "Render the editor timeline to a finished video (appears in the project Edits)."),
+    _tool("press_editor_action", "Do an editor action by its name, exactly as if the key was pressed: 'play', "
+          "'split at red line', 'zoom timeline in', 'undo', 'snapping', 'full screen preview', 'export' ... "
+          "Use list_shortcuts to see the names.", {"action": _STR}, ["action"]),
+    _tool("list_shortcuts", "List the editor's keyboard shortcuts (action name and key). Optional search words.",
+          {"query": _STR}),
+    _tool("set_shortcut", "Change the key of an editor action, e.g. action 'Split at red line', key 'S'. "
+          "Keys look like 'Ctrl+B', 'Shift+Z', 'Q', 'ArrowLeft'.", {"action": _STR, "key": _STR}, ["action", "key"]),
+    _tool("reset_shortcuts", "Put every shortcut back to the CapCut keys."),
+    _tool("get_error_report", "Get the app's error report (recent errors, task logs, versions). Use it when "
+          "something failed, then explain the problem. The user can also copy it from the Activity screen.",
+          {"copy": _BOOL}),
     _tool("troubleshoot", "Read the app's troubleshooting report (versions, graphics card, last errors)."),
     _tool("find_scene", "Search inside a video for a described moment (a kill on a certain character, "
           "something said, a scene). The results appear on the Find screen where the user cuts clips.",
@@ -291,7 +302,7 @@ CHANGING_TOOLS = {"make_shorts", "trim_clip", "add_clip", "remember_note", "writ
                   "editor_delete_piece", "editor_move_piece", "editor_change", "editor_add_text",
                   "editor_clear_texts", "editor_captions", "editor_add_overlay", "editor_add_music",
                   "editor_transition", "editor_set_format", "editor_undo", "editor_redo", "editor_clear",
-                  "editor_export"}
+                  "editor_export", "set_shortcut", "reset_shortcuts"}
 MAX_SEARCHES = 3
 
 
@@ -309,7 +320,7 @@ class ToolBox:
 
     # ----- tools that work the window and the editor -----
     def t_open_screen(self, screen):
-        if screen not in ("create", "clips", "find", "teach", "editor", "ask", "settings"):
+        if screen not in ("create", "clips", "find", "teach", "editor", "ask", "settings", "activity"):
             raise ValueError("There is no such screen.")
         if screen == "settings" and self.remote:
             raise ValueError("Settings can only be opened on the computer.")
@@ -571,6 +582,59 @@ class ToolBox:
         self.started_jobs.append(job.id)
         return {"started": True, "job_id": job.id, "note": "The result appears in the project called Edits."}
 
+    def t_press_editor_action(self, action):
+        if not self.state.ui_keys:
+            return {"error": "Open the editor once so I can see its actions."}
+        words = [w for w in re.findall(r"[a-z0-9]+", str(action).lower()) if len(w) > 2]
+        if not any(all(w in k["label"].lower() or w in k["key"].lower() for w in words) or
+                   any(w in k["label"].lower() for w in words) for k in self.state.ui_keys):
+            return {"error": "No editor action matches that. Use list_shortcuts to see them."}
+        self.ui.append({"do": "editor_run", "action": str(action)})
+        return {"done": True, "note": "Pressed in the editor window."}
+
+    def _keys_now(self) -> list:
+        """The editor's shortcuts with the user's changes applied (the window may not have re-sent them yet)."""
+        changed = self.state.settings.data.get("shortcuts", {})
+        return [{"label": k["label"], "key": changed.get(k["label"], k["key"])} for k in self.state.ui_keys]
+
+    def t_list_shortcuts(self, query=""):
+        words = re.findall(r"[a-z0-9]+", str(query).lower())
+        keys = [k for k in self._keys_now()
+                if not words or any(w in k["label"].lower() or w in k["key"].lower() for w in words)]
+        return {"shortcuts": keys[:60], "total": len(self.state.ui_keys),
+                "preset": "CapCut desktop keys, with your changes: " + json.dumps(self.state.settings.data.get("shortcuts", {}))}
+
+    def t_set_shortcut(self, action, key):
+        if self.remote:
+            raise ValueError("Shortcuts can only be changed on the computer.")
+        names = {k["label"].lower(): k["label"] for k in self.state.ui_keys}
+        wanted = str(action).strip().lower()
+        label = names.get(wanted) or next((names[n] for n in names if wanted in n), None)    # first match = the main action
+        if not label:
+            raise ValueError("No editor action has that name. Use list_shortcuts to see them.")
+        key = str(key).strip()
+        clash = next((k["label"] for k in self._keys_now() if k["key"].lower() == key.lower() and k["label"] != label), None)
+        if clash:
+            raise ValueError(f"{key} is already used for '{clash}'. Choose another key or change that one first.")
+        self.state.settings.update({"shortcuts": {label: key}})
+        self.ui.append({"do": "editor_keys_reload"})
+        return {"done": True, "action": label, "key": key}
+
+    def t_reset_shortcuts(self):
+        if self.remote:
+            raise ValueError("Shortcuts can only be changed on the computer.")
+        self.state.settings.data["shortcuts"] = {}
+        self.state.settings.update({})
+        self.ui.append({"do": "editor_keys_reload"})
+        return {"done": True}
+
+    def t_get_error_report(self, copy=False):
+        from .. import report
+        if copy:
+            self.ui.append({"do": "copy_report"})
+        text = report.build(self.state)
+        return {"report": text[:6000], "note": "The Activity screen has a Copy error report button."}
+
     def t_troubleshoot(self):
         from . import report
         if self.remote:
@@ -638,6 +702,11 @@ class ToolBox:
         "save_to_pc": lambda a, r: (f"Saved {r['count']} video(s) to the PC" if "count" in r else "Could not save"),
         "combine_all": lambda a, r: "Started joining the shorts" if r.get("started") else "Could not combine",
         "troubleshoot": lambda a, r: "Read the troubleshooting report",
+        "press_editor_action": lambda a, r: "Pressed an editor action" if "error" not in r else "No such editor action",
+        "list_shortcuts": lambda a, r: "Looked at the shortcuts",
+        "set_shortcut": lambda a, r: "Changed a shortcut" if "error" not in r else "Could not change the shortcut",
+        "reset_shortcuts": lambda a, r: "Reset the shortcuts",
+        "get_error_report": lambda a, r: "Read the error report",
         "app_state": lambda a, r: "Looked at the whole app",
         "set_settings": lambda a, r: "Changed the settings",
         "editor_state": lambda a, r: "Looked at the editor timeline",

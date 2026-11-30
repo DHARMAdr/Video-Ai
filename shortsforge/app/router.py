@@ -251,7 +251,7 @@ def parse(text: str):
         return {"intent": "status"}
 
     # ----- open a screen / theme -----
-    m = re.fullmatch(r"(?:please )?(?:open|go to|switch to)(?: the| my)? (create|clips|find|teach|editor|settings)(?: screen| tab| page)?", low)
+    m = re.fullmatch(r"(?:please )?(?:open|go to|switch to)(?: the| my)? (create|clips|find|teach|editor|settings|activity)(?: screen| tab| page)?", low)
     if m:
         return {"intent": "screen", "screen": m.group(1)}
     m = re.fullmatch(r"(?:please )?(?:switch to|turn on|use|set)?\s*(dark|light) (?:mode|theme)", low)
@@ -452,7 +452,8 @@ def execute(intent: dict, toolbox, memory):
     if kind in ("editor", "editor_add"):
         from . import router_editor
         reply = router_editor.execute(intent, run, lambda text: _newest_video(toolbox, text))
-        if kind == "editor" or "Added" in reply:
+        # show the editor only when the command changed the timeline (not for settings, shortcuts, Activity ...)
+        if (kind == "editor" and str(intent.get("tool", "")).startswith("editor_")) or "Added" in reply:
             actions.append("Opened the editor")
             toolbox.ui.append({"do": "open", "screen": "editor"})
         return reply, actions

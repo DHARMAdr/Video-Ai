@@ -118,7 +118,7 @@
   }
   function play(on = !playing) {
     playing = on && (mainLength() > 0 || showingResult);
-    $('#ePlay').textContent = playing ? 'Pause' : 'Play';
+    $('#ePlay').innerHTML = SF.icons.svg(playing ? 'pause' : 'play'); $('#ePlay').setAttribute('aria-label', playing ? 'Pause' : 'Play');
     if (playing) {
       if (now >= mainLength() - 0.05) now = 0;
       last = performance.now(); requestAnimationFrame(tick);
@@ -532,7 +532,84 @@
     if (e.ctrlKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2); }
     else if (e.altKey) { e.preventDefault(); scroller.scrollLeft += e.deltaY; }
   }, { passive: false });
-  $('#eHelpTable').innerHTML = KEYS.map(k => `<tr><td><kbd>${esc(k[0])}</kbd></td><td>${esc(k[1])}</td></tr>`).join('');
+
+  // ---- Library panel (like CapCut's left panel): click an item to use it ------------------------------------
+  // WHY: choosing from small drop-downs is slow. Here every look, filter, effect, text style, sticker and
+  // transition is one click. HOW: each tab builds a row of buttons; clicking applies it to the selected piece
+  // (or to every piece when nothing is selected). HOW TO IMPROVE: show a live thumbnail of each look.
+  let libTab = 'media', knownVideos = [];
+  const piecesToChange = () => (sel && sel.k === 'v') ? [line.segments[sel.i]] : line.segments;
+  const LIB = {
+    media: () => knownVideos.map(v => ({ label: v.name, icon: 'film', tip: 'Add this video to the timeline', run: () => add(v.path) })),
+    looks: () => Object.keys(LOOKS).map(n => ({ label: n, icon: 'wand-sparkles', tip: 'Apply this look', run: () => edit(() => piecesToChange().forEach(g => Object.assign(g, LOOKS[n]))) })),
+    text: () => Object.keys(TITLES).map(n => ({ label: n, icon: 'type', tip: 'Add text in this style at the red line',
+      run: () => edit(() => { line.texts.push({ text: 'Your text', start: round(now), end: round(now + 3), x: 0.5, ...TITLES[n], y: TITLES[n].y }); sel = { k: 't', i: line.texts.length - 1 }; }) })),
+    stickers: () => (choices ? choices.stickers : []).map(n => ({ label: n, icon: 'smile', tip: 'Add this sticker', run: () => addLayer('sticker', n, { scale: 0.25 }) })),
+    filters: () => (choices ? choices.filters : []).map(n => ({ label: n, icon: 'palette', tip: 'Use this filter', run: () => edit(() => piecesToChange().forEach(g => { g.filter = n; })) })),
+    effects: () => (choices ? choices.effects : []).map(n => ({ label: n, icon: 'sparkles', tip: 'Use this effect', run: () => edit(() => piecesToChange().forEach(g => { g.effect = n; })) })),
+    transitions: () => (choices ? choices.transitions : []).map(n => ({ label: n, icon: 'blend', tip: 'Use this transition between pieces', run: () => edit(() => { line.transition.type = n; }) })),
+  };
+  let libItems = [];
+  function drawLib() {
+    document.querySelectorAll('#eLib [data-lib]').forEach(b => b.setAttribute('aria-selected', b.dataset.lib === libTab ? 'true' : 'false'));
+    libItems = LIB[libTab]();
+    $('#eLibGrid').innerHTML = libItems.length ? libItems.map((it, i) => `<button type="button" class="chip" data-i="${i}" data-icon="${it.icon}" data-tip="${esc(it.tip)}">${esc(it.label)}</button>`).join('')
+      : '<span class="hint">Nothing here yet. Open the Create screen and press Find to list your videos.</span>';
+  }
+  $('#eLib').addEventListener('click', e => {
+    const tab = e.target.closest('[data-lib]'); if (tab) { libTab = tab.dataset.lib; drawLib(); return; }
+    const chip = e.target.closest('.chip'); if (chip && libItems[+chip.dataset.i]) libItems[+chip.dataset.i].run();
+  });
+  SF.editorLibrary = (tab, videos) => { if (videos) knownVideos = videos; if (tab) libTab = tab; drawLib(); };
+
+  // ---- shortcut changes and Forge control ---------------------------------------------------------------
+  // KEYS above is the CapCut preset. The user (or Forge) can change a key; changes are saved in the app
+  // settings (/api/shortcuts) so they survive a restart. Forge can also press any action by its name.
+  const DEFAULT_KEYS = KEYS.map(k => k[0]);
+  const BUTTON_ACTION = { ePlay: 'Play / pause', eUndo: 'Undo', eRedo: 'Redo', eSplit: 'Split at red line', eDelLeft: 'Delete left of red line',
+    eDelRight: 'Delete right of red line', eDelete: 'Delete selected', eGroup: 'Group', eCompound: 'Make a compound clip', eSnap: 'Snapping on / off',
+    eZoomOut: 'Zoom timeline out', eZoomIn: 'Zoom timeline in', eZoomFit: 'Fit timeline', eFull: 'Full screen preview', eAdd: 'Add video',
+    eNew: 'New project', eExport: 'Export' };
+  const shown = k => k.replace('ArrowLeft', '←').replace('ArrowRight', '→').replace('ArrowUp', '↑').replace('ArrowDown', '↓');
+  function drawKeyHelp() {
+    $('#eHelpTable').innerHTML = KEYS.map((k, i) => `<tr><td><kbd>${esc(shown(k[0]))}</kbd></td><td>${esc(k[1])}</td><td><button type="button" class="quiet" data-rebind="${i}" data-tip="Press a new key for this action">Change</button></td></tr>`).join('') +
+      '<tr><td colspan="3"><button type="button" id="eKeysReset">Back to the CapCut keys</button> <span class="hint" id="eKeysMsg" style="margin:0"></span></td></tr>';
+    Object.entries(BUTTON_ACTION).forEach(([id, label]) => { const k = KEYS.find(x => x[1] === label); if (k && $('#' + id)) SF.icons.setKey($('#' + id), shown(k[0])); });
+  }
+  const labelOf = text => {                          // the action whose name fits the words best
+    const words = String(text).toLowerCase().match(/[a-z0-9]+/g) || [];
+    let best = null, top = 0;
+    KEYS.forEach(k => { const hay = k[1].toLowerCase(); const hit = words.filter(w => w.length > 2 && hay.includes(w)).length + (hay === String(text).toLowerCase() ? 5 : 0); if (hit > top) { top = hit; best = k; } });
+    return best;
+  };
+  SF.editorKeys = () => KEYS.map(k => ({ key: k[0], label: k[1] }));
+  SF.editorRun = text => { const k = labelOf(text); if (!k) return null; k[2](); return k[1]; };
+  async function loadKeys() {
+    try {
+      const got = await SF.api('/api/shortcuts');
+      KEYS.forEach((k, i) => { k[0] = (got.overrides && got.overrides[k[1]]) || DEFAULT_KEYS[i]; });
+      drawKeyHelp();
+      await SF.api('/api/shortcuts', { keys: SF.editorKeys() });          // so Forge knows the current keys
+    } catch (e) { drawKeyHelp(); }
+  }
+  SF.editorKeysReload = loadKeys;
+  $('#eHelpTable').addEventListener('click', async e => {
+    const bind = e.target.closest('[data-rebind]');
+    if (bind) {
+      const row = KEYS[+bind.dataset.rebind]; bind.textContent = 'press a key...';
+      const grab = async ev => {
+        if (['Control', 'Shift', 'Alt', 'Meta'].includes(ev.key)) return;
+        ev.preventDefault(); ev.stopPropagation(); removeEventListener('keydown', grab, true);
+        if (ev.key === 'Escape') { bind.textContent = 'Change'; return; }
+        const name = keyName(ev), clash = KEYS.find(x => x !== row && x[0] === name);
+        if (clash) { $('#eKeysMsg').textContent = `${name} is already used for "${clash[1]}".`; bind.textContent = 'Change'; return; }
+        await SF.api('/api/shortcuts', { set: { label: row[1], key: name } }); loadKeys();
+      };
+      addEventListener('keydown', grab, true); return;
+    }
+    if (e.target.id === 'eKeysReset') { await SF.api('/api/shortcuts', { reset: true }); loadKeys(); }
+  });
+  loadKeys();
 
   // ---- the settings panel of the selected item -------------------------------------------------------
   const num = (f, label, min, max, st) => `<label class="field"><span>${label}</span><input type="number" data-f="${f}" min="${min}" max="${max}" step="${st}"></label>`;
@@ -698,7 +775,7 @@
   $('#eCopy').addEventListener('click', duplicate);
   $('#eDelete').addEventListener('click', remove);
   $('#eFreeze').addEventListener('click', freeze);
-  $('#eSnap').addEventListener('click', e => { snap = !snap; $('#eSnap').textContent = snap ? 'Snap on' : 'Snap off'; $('#eSnap').setAttribute('aria-pressed', snap); });
+  $('#eSnap').addEventListener('click', e => { snap = !snap; $('#eSnap').setAttribute('aria-label', snap ? 'Snap on' : 'Snap off'); $('#eSnap').setAttribute('aria-pressed', snap); });
   $('#eZoomIn').addEventListener('click', () => zoom(1.4));
   $('#eZoomOut').addEventListener('click', () => zoom(1 / 1.4));
   $('#eZoomFit').addEventListener('click', fit);
@@ -732,12 +809,13 @@
       const fill = (id, list) => { $(id).innerHTML = list.map(v => `<option>${esc(v)}</option>`).join(''); };
       fill('#eTrans', got.transitions); fill('#eAspect', got.aspects);
       $('#eSticker').innerHTML = '<option value="">Add sticker...</option>' + got.stickers.map(v => `<option>${esc(v)}</option>`).join('');
-      choices = got;
+      choices = got; drawLib();
       if (got.draft && got.draft.segments && !line.segments.length) { line = upgrade(got.draft); fit(); }
     }
     draw(); seek(now);
     try {
       const { videos } = await SF.api('/api/videos');
+      knownVideos = videos; drawLib();
       $('#eKnown').innerHTML = '<option value="">Add a video found on this PC...</option>' + videos.map(v => `<option value="${esc(v.path)}">${esc(v.name)}</option>`).join('');
     } catch (e) { /* not important */ }
   }

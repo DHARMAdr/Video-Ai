@@ -104,8 +104,38 @@ def parse(raw: str, low: str):
     if m:
         return _intent("set_settings", video_folders=[m.group(1).strip()], _append=True)
 
-    if clips and not re.search(r"\b(?:undo|redo)\b", low):
+    if clips and not re.search(r"\b(?:undo|redo|shortcut|shortcuts|hotkey|error report)\b", low):
         return None
+
+    # ----- activity / error report -----
+    if re.search(r"\b(?:copy|get|give me|show me|send me)\b.*\b(?:error|bug|crash) (?:report|log)\b", low):
+        return _intent("get_error_report", copy=True)
+    if re.fullmatch(r"(?:please )?(?:open|show|go to)(?: the| my)? (?:activity|errors?|error log|error report|logs?)(?: screen| tab| page)?", low):
+        return _intent("open_screen", screen="activity")
+
+    # ----- keyboard shortcuts -----
+    if re.search(r"\breset\b.*\b(?:shortcuts?|keys|keyboard)\b", low):
+        return _intent("reset_shortcuts")
+    m = re.search(r"\b(?:change|set|make|bind|assign|remap)\b.*?\b(?:the )?(?:shortcut|key|hotkey)(?: for| of)?\s+(.+?)\s+(?:to|as|=)\s+([A-Za-z0-9+.,=\[\]\-]+|arrow ?(?:left|right|up|down))\s*$", raw, re.I)
+    if m:
+        key = re.sub(r"(?i)arrow ?(left|right|up|down)", lambda x: "Arrow" + x.group(1).capitalize(), m.group(2))
+        return _intent("set_shortcut", action=m.group(1).strip(" \"'"), key=key)
+    if re.search(r"\b(?:list|show|what (?:are|is)|tell me)\b.*\b(?:shortcuts?|hotkeys?|keyboard keys)\b", low):
+        words = re.sub(r"(?i)^.*?\b(?:shortcuts?|hotkeys?)\b(?: for| of)?", "", raw).strip(" ?.")
+        return _intent("list_shortcuts", query=words or None)
+    m = re.fullmatch(r"(?:please )?(?:press|hit|use|do|run)(?: the)?(?: shortcut| key| action)?(?: for)? (.+?)(?: in the editor)?", low)
+    if m and not re.search(r"\b(?:clip|short|reel)s?\b", m.group(1)):
+        return _intent("press_editor_action", action=m.group(1))
+    for pattern, action in ((r"(?:please )?(?:play|pause)(?: the)?(?: video| preview| playback| timeline)?", "play / pause"),
+                            (r"(?:please )?zoom (?:the )?timeline in|zoom in (?:the )?timeline", "zoom timeline in"),
+                            (r"(?:please )?zoom (?:the )?timeline out|zoom out (?:the )?timeline", "zoom timeline out"),
+                            (r"(?:please )?(?:fit|show all of) (?:the )?timeline", "fit timeline"),
+                            (r"(?:please )?(?:turn )?(?:snapping|snap)(?: on| off)?", "snapping on / off"),
+                            (r"(?:please )?(?:go|jump) to (?:the )?start", "go to start"),
+                            (r"(?:please )?(?:go|jump) to (?:the )?end", "go to end"),
+                            (r"(?:please )?(?:full ?screen|preview full ?screen)(?: preview)?", "full screen preview")):
+        if re.fullmatch(pattern, low):
+            return _intent("press_editor_action", action=action)
 
     # ----- undo / redo / clear / state / export -----
     if re.fullmatch(r"(?:please )?undo(?: (?:that|the last (?:change|edit|action)|it|last))?", low):
@@ -219,6 +249,19 @@ def execute(intent: dict, run, find_video):
     data = run(tool, **args)
     if "error" in data:
         return data["error"]
+    if tool == "list_shortcuts":
+        rows = [f"{k['label']}: {k['key']}" for k in data["shortcuts"]]
+        return "Editor shortcuts:\n" + "\n".join(rows) if rows else "Open the editor once, then ask again."
+    if tool == "set_shortcut":
+        return f"The shortcut for **{data['action']}** is now **{data['key']}**."
+    if tool == "reset_shortcuts":
+        return "All shortcuts are back to the CapCut keys."
+    if tool == "press_editor_action":
+        return "Done."
+    if tool == "get_error_report":
+        return "I copied the error report. Paste it to Claude. It is also on the Activity screen."
+    if tool == "open_screen":
+        return "Opened the Activity screen."
     if tool == "editor_state":
         t = data
         if not t["pieces"]:

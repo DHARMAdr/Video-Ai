@@ -169,3 +169,61 @@ def ops_with(video):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ActivityAndShortcuts(unittest.TestCase):
+    """v0.15: the error report, the Activity data and keyboard shortcut control."""
+
+    @classmethod
+    def setUpClass(cls):
+        ForgeControl.setUpClass.__func__(cls)
+
+    @classmethod
+    def tearDownClass(cls):
+        ForgeControl.tearDownClass.__func__(cls)
+
+    call = ForgeControl.call
+    say = ForgeControl.say
+    wait_job = ForgeControl.wait_job
+
+    def test_failed_task_shows_in_activity_and_report(self):
+        def boom(log):
+            log("starting")
+            raise RuntimeError("test failure with key sk-abcdefghijklmnop1234")
+        job = self.state.jobs.start("unit-test", boom)
+        self.wait_job(job.id)
+        act = self.call("/api/activity")
+        self.assertEqual(act["jobs"][0]["status"], "error")
+        self.assertTrue(any("test failure" in e["message"] for e in act["errors"]))
+        text = self.call("/api/report")["text"]
+        self.assertIn("ShortsForge error report", text)
+        self.assertIn("test failure", text)
+        self.assertIn("Traceback", text)
+        self.assertNotIn("sk-abcdefghijklmnop1234", text)           # secrets are hidden
+        self.assertIn("For Claude", text)
+
+    def test_page_errors_are_logged_and_cleared(self):
+        self.call("/api/clienterror", {"where": "editor.js:10", "message": "x is not a function", "stack": "at y"})
+        self.assertTrue(any(e["where"].startswith("window: editor.js") for e in self.call("/api/activity")["errors"]))
+        self.call("/api/clear_errors", {})
+        self.assertEqual(self.call("/api/activity")["errors"], [])
+
+    def test_shortcuts_by_chat(self):
+        keys = [{"label": "Split at red line", "key": "Ctrl+B"}, {"label": "Undo", "key": "Ctrl+Z"},
+                {"label": "Play / pause", "key": "Space"}, {"label": "Zoom timeline in", "key": "Ctrl+="}]
+        self.call("/api/shortcuts", {"keys": keys})
+        self.assertIn("Split at red line: Ctrl+B", self.say("list shortcuts")["reply"])
+        r = self.say("change the shortcut for split to S")
+        self.assertTrue(any(u.get("do") == "editor_keys_reload" for u in r["ui"]))
+        self.assertEqual(self.call("/api/shortcuts")["overrides"], {"Split at red line": "S"})
+        self.assertIn("already used", self.say("change the shortcut for undo to S")["reply"])
+        r = self.say("zoom the timeline in")
+        self.assertTrue(any(u.get("do") == "editor_run" for u in r["ui"]))
+        self.say("reset shortcuts")
+        self.assertEqual(self.call("/api/shortcuts")["overrides"], {})
+
+    def test_open_activity_and_copy_report_by_chat(self):
+        r = self.say("show errors")
+        self.assertTrue(any(u.get("screen") == "activity" for u in r["ui"]))
+        r = self.say("copy the error report")
+        self.assertTrue(any(u.get("do") == "copy_report" for u in r["ui"]))
