@@ -104,7 +104,7 @@ def parse(raw: str, low: str):
     if m:
         return _intent("set_settings", video_folders=[m.group(1).strip()], _append=True)
 
-    if clips and not re.search(r"\b(?:undo|redo|shortcut|shortcuts|hotkey|error report)\b", low):
+    if clips and not re.search(r"\b(?:undo|redo|shortcut|shortcuts|hotkey|error report|sequences?|timelines?)\b", low):
         return None
 
     # ----- activity / error report -----
@@ -136,6 +136,44 @@ def parse(raw: str, low: str):
                             (r"(?:please )?(?:full ?screen|preview full ?screen)(?: preview)?", "full screen preview")):
         if re.fullmatch(pattern, low):
             return _intent("press_editor_action", action=action)
+
+    # ----- several timelines (sequences) -----
+    if re.search(r"\b(?:sequence|sequences|timelines?)\b", low):
+        num = re.search(r"\b(?:sequence|timeline)\s*(?:no\.?\s*)?(\d+)\b", low)
+        if re.search(r"\b(?:export|render|save)\b.*\b(?:all|every|each)\b", low):
+            return _intent("editor_sequence", action="export_all")
+        if re.search(r"\b(?:new|add|create|make|another)\b", low):
+            nm = re.search(r"(?:called|named)\s+['\"]?([\w ]{1,30})", raw)
+            return _intent("editor_sequence", action="new", name=nm.group(1).strip() if nm else "")
+        if re.search(r"\b(?:switch|go|open|change|use|select|show)\b", low) and num:
+            return _intent("editor_sequence", action="switch", name=f"sequence {num.group(1)}")
+        if re.search(r"\b(?:delete|remove|close)\b", low):
+            return _intent("editor_sequence", action="delete", name=f"sequence {num.group(1)}" if num else "")
+        if re.search(r"\b(?:list|show|what)\b", low):
+            return _intent("editor_sequence", action="list")
+    times = span(low)
+    if times and re.search(r"\b(?:copy|cut)\b", low) and not re.search(r"\b(?:cut|trim)\b.*\b(?:out|off|away)\b|\bcut (?:the )?video\b", low):
+        return _intent("editor_sequence", action="cut" if re.search(r"\bcut\b", low) else "copy",
+                       start_seconds=times[0], end_seconds=times[1])
+    if re.search(r"\bpaste\b", low):
+        return _intent("editor_sequence", action="paste")
+
+    # ----- several outputs at once: "export both desktop and mobile", "export 16:9 and 9:16 and 1280x720" -----
+    shapes = []
+    for word, shape in (("desktop", "16:9"), ("computer", "16:9"), ("youtube", "16:9"), ("mobile", "9:16"),
+                        ("phone", "9:16"), ("reels", "9:16"), ("tiktok", "9:16"), ("instagram post", "4:5")):
+        if re.search(rf"\b{word}\b", low) and shape not in shapes:
+            shapes.append(shape)
+    for m in re.finditer(r"(?<![\w:])(9:16|16:9|1:1|4:5)(?![\w:])|\b(\d{3,4}\s*[x×]\s*\d{3,4})\b", low):
+        shape = m.group(1) or "%dx%d" % __import__("shortsforge.editor", fromlist=["x"]).parse_custom(m.group(2))
+        if shape not in shapes:
+            shapes.append(shape)
+    if len(shapes) >= 2 and re.search(r"\b(?:export|render|save|make|output|both)\b", low) and \
+            re.search(r"\b(?:and|both|also|plus|\+|,)\b", low):
+        intent = _intent("editor_set_outputs", shapes=shapes[:editor.MAX_OUTPUTS + 1],
+                         size=_format_args(low).get("size"))
+        intent["then_export"] = bool(re.search(r"\b(?:export|render|save|make)\b", low))
+        return intent
 
     # ----- undo / redo / clear / state / export -----
     if re.fullmatch(r"(?:please )?undo(?: (?:that|the last (?:change|edit|action)|it|last))?", low):
@@ -275,6 +313,17 @@ def execute(intent: dict, run, find_video, context=None):
     data = run(tool, **args)
     if "error" in data:
         return data["error"]
+    if tool == "editor_sequence":
+        rows = ", ".join(("**" + r["name"] + "**" if r["active"] else r["name"]) + f" ({r['seconds']}s)" for r in data.get("sequences", []))
+        if data.get("started"):
+            return "Exporting every sequence as its own short. Watch the progress strip."
+        return f"Done ({args['action']}). Sequences: {rows}." + (f" Clipboard: {data['clipboard']} piece(s)." if data.get("clipboard") else "")
+    if tool == "editor_set_outputs":
+        names = ", ".join(args["shapes"])
+        if intent.get("then_export"):
+            done = run("editor_export")
+            return done.get("error") or f"Exporting {len(args['shapes'])} outputs at once: {names}. Watch the progress strip."
+        return f"The editor will export {len(args['shapes'])} outputs at once: {names}."
     if tool == "list_shortcuts":
         rows = [f"{k['label']}: {k['key']}" for k in data["shortcuts"]]
         return "Editor shortcuts:\n" + "\n".join(rows) if rows else "Open the editor once, then ask again."

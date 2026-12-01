@@ -104,6 +104,7 @@ def describe(tl: dict) -> dict:
             "size": tl.get("resolution", 1080), "fps": tl.get("fps", 30),
             "texts": [{"text": t["text"], "start": t.get("start", 0), "end": t.get("end")} for t in tl["texts"]],
             "overlays": len(tl["overlays"]), "music": bool(tl.get("music")),
+            "extra_outputs": [f"{o.get('aspect')} {o.get('resolution') or 'original'}" for o in tl.get("outputs") or []],
             "transition": (tl.get("transition") or {}).get("type", "none")}
 
 

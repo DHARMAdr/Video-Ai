@@ -547,6 +547,7 @@ Newer parts: `topics.py` (topic changes), `follow.py` (moving crop), `find/` (fi
 | `shortsforge/app/findapi.py`, `app/static/find.js` | NEW v0.9.0: the Find screen |
 | `shortsforge/timeline_ops.py` | NEW v0.14.0: every editing action as a plain function (keep/remove range, split, move, change, text, overlay, music, format) plus the `Draft` with undo/redo. Used by Forge and tested alone |
 | `shortsforge/combine.py`, `savepc.py` | NEW v0.13.0: all shorts to one editable timeline; copy clips to Videos\\ShortsForge |
+| `shortsforge/sequences.py` | NEW v0.16.0: several small timelines (tabs), range copy/cut/paste, export all |
 | `shortsforge/report.py` | NEW v0.15.0: error log, Activity data, the copyable error report (secrets hidden) |
 | `shortsforge/app/static/icons.js` | NEW v0.15.0: Lucide icons (ISC licence) + tooltip box with shortcut keys; `data-icon`, `data-tip`, `data-key`, class `ico` |
 | `shortsforge/app/router_editor.py` | NEW v0.14.0: editor/settings commands understood without any AI ("cut 2 to 6 minutes") |
@@ -822,6 +823,40 @@ on your PC, send the error text to Claude together with this file.
   chat, Activity, clipboard). Also a **Library panel** under the preview (Media, Looks, Text styles,
   Stickers, Filters, Effects, Transitions: one click applies to the selected piece or to all). Not done yet: live
   thumbnails inside the library and a templates tab. Full suite: 173 tests, only the OpenCV-5 sandbox error. Not tested by me: the Windows window.
+
+- **2026-12-01/02, v0.16.0** - Requested (after installing v0.15): multiple videos stacked in the studio, several small
+  timelines you can copy/paste between and export separately, desktop AND mobile output in one click (with a second
+  preview space), Forge that really finds uploaded/Teach videos and controls every screen, chat pop-ups that go away,
+  copyable text everywhere, smaller icons, several application looks, Teach range -> editor, better automatic shots,
+  deleting shots, a combined strip below the shots, re-framing from the original without quality loss, and why uploads
+  look softer. Findings: (1) **Forge could not find "the video"** because the chat sent only the typed words. Now every
+  message carries the screen context (`SF.ctx`: screen, open video, marked time range, open project) and the server
+  keeps it in `state.context`; "crop from 2 to 6 minutes of the video" puts that video on an empty editor first;
+  "send the selected part to the editor" uses the range marked in Teach (new Teach "Time range" row). A video that is
+  on screen is always allowed (the slow folder scan could time out on a big disk). The editor also used to cap an added
+  video at its first 10 minutes: removed. (2) **Quality**: uploads were never converted. The softness comes from cropping
+  a wide video to tall (one third of the picture, enlarged) and from the old 1/3-size "Quick preview" (now a half-size
+  draft, honestly named). New: shape **Same as the original** and size **Original size** (a 4K video stays 4K); typed
+  sizes like 1280x720. (3) **Several outputs in one click**: `outputs` in the timeline (up to 4 extra shapes/sizes), each
+  rendered again from the original videos; editor "Also export as" checkboxes + typed size + a second preview space;
+  chat: "export both desktop and mobile". (4) **Sequences** (`sequences.py`): tabs of small timelines, copy/cut a range,
+  paste into another, export every sequence as its own short; chat commands for all of it. (5) **Clips screen**: Delete
+  per shot, Delete all, Undo delete, Delete project (whole project, the original video is never touched), and an "All
+  shots, one after another" card built FROM THE ORIGINAL VIDEO (`combine.make_strip`) in any shape/size with Download /
+  Save to PC / Send to editor; Forge tools `delete_clips`, `delete_project` (needs a yes), `make_strip`,
+  `strip_to_editor`, `editor_sequence`, `editor_set_outputs`, `set_look`. (6) **Automatic shots**: `smart.pick_moments`
+  now scores sustained action (average over the window plus repeated sharp sounds) and skips windows with no gunfire-like
+  sound and no kill-feed activity, so you may get fewer than 5 shots but none are random. Checked on the Sample1 stream:
+  all 5 picks were real fights. (7) **Chat**: the command bar shows only the text box; a new reply appears, turns gray
+  after 4 s and disappears after 7 s; earlier messages show only while the box is focused; the Ask page has Hide
+  history; toasts fade by themselves and no longer cover the bar; all text is selectable (long-press too). (8) **Looks**:
+  Settings -> Look of the app: studio, editor (flat, dark, CapCut-like), glass, terminal, paper; icons are smaller.
+  (9) **Gap loop (level A)**: commands Forge did not understand are saved in `_gaps.jsonl` and listed in the copyable
+  error report. Tests: `test_v016_context.py`, `_outputs.py`, `_clips.py`, `_sequences.py`, `_smart.py`,
+  `_look_gaps.py` plus a real Chromium run (`/tmp/claude-0/ui/run2.py`: delete/undo, strip, sequences, outputs, fade).
+  NOT done / honest limits: real multi-row video tracks with drag between tracks (overlays still auto-stack in rows;
+  the strip and sequences cover the "several shorts from several videos" need), Real-ESRGAN, approved plugins, web
+  how-to research; the Windows window and a real microphone are untested by me.
 
 *(Add a new line here every time something changes.)*
 

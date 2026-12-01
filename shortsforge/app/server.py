@@ -65,7 +65,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .. import __version__, paths
-from .. import editor, ingest, tts
+from .. import combine, editor, ingest, reframe, sequences, tts
 from . import lan as lan_tools
 from . import edits, findapi, library, report, strips, voice
 from .jobs import JobManager
@@ -114,6 +114,24 @@ class AppState:
 # ---------------------------------------------------------------------------
 # Small helpers
 # ---------------------------------------------------------------------------
+def _log_gap(state: AppState, text: str) -> str:
+    """Remember a command Forge did not understand (so it can be taught), and say how to ask for it.
+
+    WHY: this is the self-improving loop at its safest level: the app NEVER rewrites itself. It saves
+         what it could not do in _gaps.jsonl; you can copy the list into a chat with Claude, which then
+         adds the command in the next version (see PROJECT.md).
+    """
+    try:
+        line = json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "said": text[:300],
+                           "screen": (state.context or {}).get("view", "")}, ensure_ascii=False)
+        with open(state.out_dir / "_gaps.jsonl", "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        return ""
+    return ("\n\nI did not understand that command yet, so I saved it (Activity → copy report includes "
+            "the list). Ask Claude to add it in the next version.")
+
+
 def clean_context(raw) -> dict:
     """What the window says is on screen. Only plain, bounded values are kept."""
     raw = raw if isinstance(raw, dict) else {}
@@ -188,7 +206,42 @@ def read_project(state: AppState, name: str) -> dict:
     shorts_file, meta_file = folder / "shorts.json", folder / "project.json"
     return {"name": folder.name,
             "shorts": json.loads(shorts_file.read_text("utf-8")) if shorts_file.exists() else [],
-            "meta": json.loads(meta_file.read_text("utf-8")) if meta_file.exists() else {}}
+            "meta": json.loads(meta_file.read_text("utf-8")) if meta_file.exists() else {},
+            "strip": combine.read_strip(folder),
+            "deleted": len(_deleted_list(folder))}
+
+
+def _busy(state: AppState) -> bool:
+    """Is a task (making shorts, exporting ...) still running?"""
+    return any(j.status == "running" for j in list(state.jobs.jobs.values()))
+
+
+def _deleted_list(folder: Path) -> list:
+    """Clips in the project's recycle bin (they can be restored)."""
+    try:
+        data = json.loads((folder / "_deleted" / "list.json").read_text("utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def make_strip_job(state: AppState, payload: dict):
+    """Build the function for 'make the combined video of this project (from the original video)'."""
+    name = str(payload.get("project", ""))
+    folder = project_dir(state, name)
+    if not (folder / "shorts.json").exists():
+        raise ValueError("Pick a project first.")
+    out = reframe.clean_output(payload.get("output")) if payload.get("output") else {}
+    aspect = str(payload.get("aspect") or out.get("aspect") or "9:16")
+    size = payload.get("size", out.get("size", 1080))
+    resolution = 0 if size in ("native", 0, "0", "original") else _num(size, 1080, 0, 2160)
+
+    def job(log):
+        info = combine.make_strip(folder, aspect, int(resolution), str(payload.get("fit") or "crop"),
+                                  str(payload.get("transition") or "none"),
+                                  from_source=payload.get("keep_captions") is not True, log=log)
+        return {"project_name": name, "strip": info}
+    return job
 
 
 def load_chat(state: AppState) -> list:
@@ -734,6 +787,53 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             if route == "/api/combine":
                 job = state.jobs.start("combine", make_combine_job(state, payload))
                 return self._json({"job": job.id})
+            if route == "/api/strip_build":              # the combined video shown below the shorts
+                job = state.jobs.start("strip", make_strip_job(state, payload))
+                return self._json({"job": job.id})
+            if route == "/api/save_strip":
+                if not self._local_only():
+                    return
+                from .. import savepc
+                folder = project_dir(state, str(payload.get("project", "")))
+                done = savepc.save_file(folder / "_strip" / "strip.mp4", f"{folder.name} all shots.mp4")
+                try:
+                    _open_in_explorer(Path(done["folder"]))
+                except Exception:
+                    pass
+                return self._json(done)
+            if route == "/api/seq":                      # several small timelines in the editor
+                act, out = str(payload.get("do", "list")), state.out_dir
+                if act == "export_all":
+                    return self._json({"job": state.jobs.start("export", lambda log: sequences.export_all(out, log)).id})
+                run = {"list": lambda: sequences.listing(out),
+                       "new": lambda: sequences.new(out, payload.get("name", "")),
+                       "switch": lambda: sequences.switch(out, str(payload.get("id", ""))),
+                       "rename": lambda: sequences.rename(out, str(payload.get("id", "")), str(payload.get("name", ""))),
+                       "delete": lambda: sequences.delete(out, str(payload.get("id", ""))),
+                       "copy": lambda: sequences.copy_range(out, _num(payload.get("start"), 0, 0), _num(payload.get("end"), 0, 0)),
+                       "cut": lambda: sequences.copy_range(out, _num(payload.get("start"), 0, 0), _num(payload.get("end"), 0, 0), cut=True),
+                       "paste": lambda: sequences.paste_here(out, payload.get("at"))}.get(act)
+                if not run:
+                    raise ValueError("Unknown sequence action.")
+                return self._json(run())
+            if route == "/api/strip_editor":             # send that combined video to the editor
+                combine.strip_to_editor(project_dir(state, str(payload.get("project", ""))), state.out_dir)
+                return self._json({"ok": True})
+            if route == "/api/clip_delete":              # delete some / all shots (they can be restored)
+                if _busy(state):
+                    raise ValueError("Another task is still running. Try again when it finishes.")
+                folder = project_dir(state, str(payload.get("project", "")))
+                count = edits.delete_clips(folder, None if payload.get("all") else payload.get("numbers"))
+                return self._json({"deleted": count, **read_project(state, folder.name)})
+            if route == "/api/clip_restore":
+                folder = project_dir(state, str(payload.get("project", "")))
+                entry = edits.restore_clip(folder)
+                return self._json({"restored": entry.get("title"), **read_project(state, folder.name)})
+            if route == "/api/project_delete":           # delete a whole project (clips only; the original video stays)
+                if _busy(state):
+                    raise ValueError("Another task is still running. Try again when it finishes.")
+                edits.delete_project(state.out_dir, str(payload.get("project", "")))
+                return self._json({"deleted": True})
             if route == "/api/save":
                 if not self._local_only():
                     return
@@ -898,7 +998,7 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                     if intent is not None:
                         reply, actions = router.execute(intent, toolbox, state.memory)
                     elif not state.settings.configured():
-                        reply, actions = NO_AI_REPLY, []
+                        reply, actions = NO_AI_REPLY + _log_gap(state, text), []
                     else:
                         via = "ai"
                         reply, actions = ask(state.settings, history, text, toolbox)

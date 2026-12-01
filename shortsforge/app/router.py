@@ -258,6 +258,29 @@ def parse(text: str):
     if m:
         return {"intent": "theme", "theme": m.group(1)}
 
+    # ----- the look of the app -----
+    m = re.search(r"\b(studio|editor|glass|terminal|paper)\b.*\b(?:look|theme|style|skin)\b|\b(?:look|theme|style|skin)\b.*\b(studio|editor|glass|terminal|paper)\b", low)
+    if m and re.search(r"\b(?:use|switch|change|set|make|apply|go|turn|try|give)\b", low) and not re.search(r"\b(?:timeline|clip|video)\b", low):
+        return {"intent": "look", "look": m.group(1) or m.group(2)}
+
+    # ----- delete everything / a whole project / the combined video -----
+    if re.search(r"\b(?:delete|remove|clear|erase|trash|wipe)\b", low) and \
+            re.search(r"\b(?:all|every|each|everything)\b.*\b(?:clips?|shots?|shorts?|reels?)\b|\b(?:clips?|shots?|shorts?)\b.*\b(?:all|everything)\b", low) and \
+            not re.search(r"\bproject\b", low):
+        return {"intent": "delete_all", "project": raw}
+    if re.search(r"\b(?:delete|remove|erase|trash|wipe)\b.*\b(?:whole |entire |this |the )?project\b", low):
+        return {"intent": "delete_project", "project": raw,
+                "confirmed": bool(re.search(r"\b(?:yes|confirm|confirmed|sure|i am sure|go ahead)\b", low))}
+    if re.search(r"\b(?:send|open|move|put)\b.*\b(?:combined|joined|strip)\b.*\b(?:editor|studio)\b|"
+                 r"\b(?:combined|joined)\b (?:video|strip).*\bto (?:the )?(?:editor|studio)\b", low):
+        return {"intent": "strip_editor", "project": raw}
+    if re.search(r"\b(?:make|build|create|show|give me)\b.*\b(?:combined|joined)\b.*\b(?:video|strip)\b|"
+                 r"\bcombined (?:video|strip)\b", low):
+        from . import router_editor
+        shape = router_editor._format_args(low)
+        return {"intent": "strip", "project": raw, "shape": shape.get("shape", "9:16"), "size": shape.get("size", 1080),
+                "keep_captions": bool(re.search(r"\bcaptions?\b|\bpopups?\b", low))}
+
     # ----- delete / restore a clip -----
     if re.search(r"\b(?:restore|bring back|undo (?:the )?delete)\b", low) and \
             re.search(r"\b(?:clip|short|reel|it|that)\b", low):
@@ -395,6 +418,9 @@ def _pick_project(toolbox, text: str):
         words = [w for w in re.sub(r"[^a-z0-9]+", " ", p["name"].lower()).split() if len(w) > 3 and not w.isdigit()]
         if any(w in flat.split() for w in words):
             return p["name"]
+    shown = str((getattr(toolbox, "context", None) or {}).get("project") or "")
+    if shown and any(p["name"] == shown for p in projects):
+        return shown                                    # the project open on screen
     return projects[0]["name"]                          # newest first
 
 
@@ -466,9 +492,33 @@ def execute(intent: dict, toolbox, memory):
     if kind == "screen":
         data = run("open_screen", screen=intent["screen"])
         return data.get("error") or f"Opened {intent['screen']}.", actions
+    if kind == "look":
+        data = run("set_look", look=intent["look"])
+        return data.get("error") or f"Changed the look of the app to **{intent['look']}**. You can also pick it in Settings.", actions
     if kind == "theme":
         data = run("set_options", theme=intent["theme"])
         return data.get("error") or f"Switched to {intent['theme']} mode.", actions
+    if kind in ("delete_all", "delete_project", "strip", "strip_editor"):
+        project = _pick_project(toolbox, intent["project"])
+        if not project:
+            return "You need a project first. Make some shorts, then I can do that.", actions
+        if kind == "delete_all":
+            data = run("delete_clips", project=project, all=True)
+            return data.get("error") or (f"Deleted all {data['deleted']} clip(s) of **{project}**. "
+                                         "Say \"restore the clip\" to bring the last one back."), actions
+        if kind == "delete_project":
+            if not intent.get("confirmed"):
+                return (f"This deletes the whole project **{project}** (all its shorts). Your original video stays. "
+                        f"Say **yes, delete project {project}** to confirm."), actions
+            data = run("delete_project", project=project, confirm=True)
+            return data.get("error") or f"Deleted the project **{project}**.", actions
+        if kind == "strip":
+            data = run("make_strip", project=project, shape=intent["shape"], size=intent["size"],
+                       keep_captions=intent["keep_captions"])
+            return data.get("error") or (f"Making the combined video of **{project}** ({intent['shape']}) from the "
+                                         "original video. It appears below the shorts."), actions
+        data = run("strip_to_editor", project=project)
+        return data.get("error") or "Opened the combined video in the editor.", actions
     if kind in ("delete", "restore", "edit", "save", "combine"):
         project = _pick_project(toolbox, intent["project"])
         if not project:

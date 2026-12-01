@@ -194,6 +194,34 @@ def delete_clip(project: Path, number: int) -> dict:
     return entry
 
 
+def delete_clips(project: Path, numbers=None) -> int:
+    """Delete several clips (numbers from 1) or ALL of them (numbers=None). They can be restored one by one.
+
+    Done from the highest number down so the numbers of the others do not move while we work.
+    """
+    entries = _read(project / "shorts.json", [])
+    wanted = sorted(set(range(1, len(entries) + 1) if not numbers else
+                        (int(n) for n in numbers)), reverse=True)
+    for n in wanted:
+        delete_clip(project, n)
+    return len(wanted)
+
+
+def delete_project(out_dir: Path, name: str) -> None:
+    """Remove a whole project folder (its clips, its combined strip and its recycle bin).
+
+    Safe by design: the name must be a plain folder name inside the output folder, and the folder must
+    be a project (it has shorts.json). The ORIGINAL video is never inside it, so it is never touched.
+    """
+    out_dir = Path(out_dir).resolve()
+    folder = (out_dir / name).resolve()
+    if Path(name).name != name or name.startswith("_") or folder.parent != out_dir \
+            or not (folder / "shorts.json").exists():
+        raise ValueError("That is not a project of this app.")
+    import shutil
+    shutil.rmtree(folder)
+
+
 def restore_clip(project: Path) -> dict:
     """Bring back the clip deleted last."""
     trash = project / "_deleted"

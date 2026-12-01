@@ -316,6 +316,68 @@
   .dock .reply.gray { opacity: .55; filter: grayscale(1); }
   .dock .hist { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 12px; font-size: 13px;
                 max-height: 38vh; overflow: auto; display: grid; gap: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  .seqbar { align-items: center; gap: 6px; margin: 6px 0; }
+  .seqtabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .seqtabs button { border-radius: 8px 8px 0 0; padding: 4px 12px; }
+  .seqtabs button[aria-selected=true] { background: var(--accent); color: #fff; font-weight: 600; }
+  .outs { border: 1px solid var(--rule); border-radius: 8px; padding: 6px 10px; display: grid; gap: 6px; }
+  .outs label { display: inline-flex; gap: 4px; align-items: center; }
+  .estage2 { margin-top: 6px; display: grid; justify-items: start; gap: 2px; }
+  .estage2 canvas { height: 150px; border: 1px solid var(--rule); border-radius: 6px; background: #000; }
+
+  /* ---------- v0.16: application looks (themes) ----------
+     WHY: dark/light only changes colours. A "look" also changes the SHAPE of things: corners, borders,
+          shadows, how tables and cards are drawn, the font. Pick one in Settings -> Look of the app.
+     HOW: <html data-look="..."> overrides the colour variables and a few shape rules.
+          "studio" is the default (no override). HOW TO IMPROVE: add a look by copying one block. */
+  html[data-look="editor"]:root {                         /* CapCut-like: flat, dark, compact, cyan accent */
+    --bench: #0e0f12; --panel: #17181d; --ink: #eceef2; --muted: #8b91a0; --rule: #2a2c34; --leader: #1fd6c4; --leader-hi: #4be8d8;
+    --on-leader: #04201d; --field: #101116; --kill: #ff4d6a; --log: #0a0b0e; --warn: #3a3217; --err: #3b1d24; --flash: #123a36;
+    --hi: transparent; --lo: transparent; --lo-soft: transparent; color-scheme: dark; }
+  html[data-look="glass"]:root {                          /* soft, translucent, large rounded corners */
+    --bench: #1b1f3a; --panel: rgba(255,255,255,.09); --ink: #f2f4ff; --muted: #aab0d6; --rule: rgba(255,255,255,.18); --leader: #8f7bff; --leader-hi: #a99aff;
+    --on-leader: #fff; --field: rgba(255,255,255,.07); --kill: #ff6b8b; --log: rgba(0,0,0,.35); --warn: #4a3f1c; --err: #4a2030; --flash: #3b3470;
+    --hi: rgba(255,255,255,.12); --lo: rgba(0,0,0,.25); --lo-soft: rgba(0,0,0,.2); color-scheme: dark; }
+  html[data-look="terminal"]:root {                       /* sharp corners, monospace, green on black */
+    --bench: #050805; --panel: #0b120b; --ink: #b9f6ca; --muted: #5fae78; --rule: #1f4a2c; --leader: #39ff7a; --leader-hi: #7dffa8;
+    --on-leader: #03140a; --field: #040a05; --kill: #ff5c5c; --log: #020402; --warn: #2a2a0a; --err: #3a1010; --flash: #0e3a1a;
+    --hi: transparent; --lo: transparent; --lo-soft: transparent; color-scheme: dark; }
+  html[data-look="paper"]:root {                          /* light, airy, very rounded, soft shadows */
+    --bench: #eef1f7; --panel: #ffffff; --ink: #23283a; --muted: #667089; --rule: #d9deeb; --leader: #4f7cff; --leader-hi: #7197ff;
+    --on-leader: #fff; --field: #f7f9fd; --kill: #e5484d; --log: #23283a; --warn: #fff2c7; --err: #ffe1e1; --flash: #e1e9ff;
+    --hi: rgba(255,255,255,.9); --lo: rgba(35,40,58,.10); --lo-soft: rgba(35,40,58,.06); color-scheme: light; }
+  /* flat looks: no gradient buttons, no raised edges */
+  html[data-look="editor"] button, html[data-look="terminal"] button { background: var(--panel); box-shadow: none; }
+  html[data-look="editor"] button.primary, html[data-look="terminal"] button.primary { background: var(--leader); color: var(--on-leader); border-color: var(--leader); }
+  html[data-look="editor"] button:hover, html[data-look="terminal"] button:hover { background: color-mix(in srgb, var(--panel) 80%, var(--leader)); }
+  html[data-look="editor"] body, html[data-look="terminal"] body { background: var(--bench); }
+  html[data-look="editor"] .card, html[data-look="editor"] button, html[data-look="editor"] select, html[data-look="editor"] input { border-radius: 6px; }
+  html[data-look="editor"] .tab[aria-current="page"] { background: var(--leader); color: var(--on-leader); }
+  html[data-look="editor"] .estage { border-color: #000; box-shadow: none; }
+  html[data-look="terminal"], html[data-look="terminal"] button, html[data-look="terminal"] input, html[data-look="terminal"] select, html[data-look="terminal"] textarea { font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace; }
+  html[data-look="terminal"] *:not(.estage):not(video) { border-radius: 0 !important; }
+  html[data-look="terminal"] .tab[aria-current="page"] { background: var(--leader); color: var(--on-leader); }
+  /* glass: blurred panels over a colourful background */
+  html[data-look="glass"] body { background: radial-gradient(900px 600px at 10% 0%, #5b3df5 0%, transparent 60%), radial-gradient(800px 600px at 100% 100%, #00b3a4 0%, transparent 55%), var(--bench); background-attachment: fixed; }
+  html[data-look="glass"] .card, html[data-look="glass"] .dock form, html[data-look="glass"] .tl, html[data-look="glass"] .rail, html[data-look="glass"] .dock .reply,
+  html[data-look="glass"] .dock .hist, html[data-look="glass"] dialog { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-color: var(--rule); }
+  html[data-look="glass"] .card, html[data-look="glass"] button, html[data-look="glass"] select, html[data-look="glass"] input, html[data-look="glass"] textarea { border-radius: 12px; }
+  html[data-look="glass"] button { background: rgba(255,255,255,.1); box-shadow: inset 0 1px 0 var(--hi); }
+  html[data-look="glass"] button.primary { background: var(--leader); color: #fff; }
+  html[data-look="glass"] .tab[aria-current="page"] { background: var(--leader); color: #fff; }
+  /* paper: soft, rounded, light */
+  html[data-look="paper"] .card, html[data-look="paper"] button, html[data-look="paper"] select, html[data-look="paper"] input, html[data-look="paper"] textarea { border-radius: 12px; }
+  html[data-look="paper"] .card { box-shadow: 0 6px 24px -12px var(--lo); border-color: transparent; }
+  html[data-look="paper"] button { background: #fff; box-shadow: 0 1px 2px var(--lo); border-color: var(--rule); }
+  html[data-look="paper"] button.primary { background: var(--leader); color: #fff; border-color: var(--leader); }
+  html[data-look="paper"] .tab[aria-current="page"] { background: var(--leader); color: #fff; }
+  html[data-look="paper"] body { background: var(--bench); }
+  /* smaller studio icons (they were too big) */
+  button.ico { width: 32px; min-width: 32px; height: 32px; }
+  button.ico svg.i { width: 16px; height: 16px; }
+  .ebar .tools select { height: 32px; width: 132px; }
+  .etools button, .ebar button { min-height: 32px; }
+  .etools { gap: 4px; }
   #view-ask.collapsed .msgs { display: none; }
   .dock .hist p { margin: 0; } .dock .hist .u { color: var(--muted, #667); }
   /* Everything you read can be selected and copied (long-press on touch screens too). */
@@ -505,6 +567,7 @@
                   <option value="face">Crop, follow the face</option><option value="center">Crop the middle</option>
                   <option value="blur">Whole picture on a blurred background</option>
                   <option value="black">Whole picture on black</option><option value="color">Whole picture on a colour</option></select></label>
+              <p class="hint" style="margin:0;grid-column:1/-1">Quality note: your upload is never converted; the original file is kept and every short is cut from it. A tall short from a wide video with "face" or "center" uses only about one third of the picture and enlarges it, so it can look softer than the original. That is the crop, not the upload. "Blurred background" keeps the whole picture sharp. 4K and 1080p sources stay as sharp as the size you choose (pick "Native" or 2160p to keep everything).</p>
             </div>
             <div class="times">
               <label class="field"><span>Quality</span>
@@ -604,6 +667,7 @@
       <div class="emain">
         <div class="eleft">
           <div class="estage" id="eStage"><video id="eVideo" preload="auto" playsinline></video><div id="eLayers"></div></div>
+          <div class="estage2" id="eStage2Box" hidden><canvas id="eStage2" aria-label="Preview of the second output"></canvas><span class="hint" id="eStage2Label" style="margin:0"></span></div>
           <div class="wrap">
             <button type="button" class="ico transport" id="ePlay" data-icon="play" data-tip="Play / pause" data-key="Space">Play</button>
             <span id="eTime" class="hint" style="margin:0">0:00.0 / 0:00.0</span>
@@ -616,15 +680,20 @@
             <summary>Whole video and export</summary>
             <label class="field"><span>Shape</span><select id="eAspect"></select></label>
             <label class="field"><span>How the picture fits</span><select id="eFit"><option value="crop">Fill and crop</option><option value="blur">Blurred background</option><option value="bars">Black bars</option></select></label>
+            <fieldset class="outs" id="eOuts"><legend>Also export as (made together in one click)</legend>
+              <div class="wrap" id="eOutBoxes"></div>
+              <div class="wrap"><input id="eOutCustom" type="text" size="10" placeholder="1280x720" aria-label="Type a size, for example 1280x720"><button type="button" id="eOutAdd">Add this size</button></div>
+              <p class="hint" style="margin:0">Each output is made again from your original videos, so none loses quality.</p>
+            </fieldset>
             <label class="field"><span>Transition between pieces</span><select id="eTrans"></select></label>
             <label class="field"><span>Transition length (s)</span><input id="eTransSec" type="number" min="0.1" max="2" step="0.1"></label>
-            <label class="field"><span>Quality</span><select id="eRes"><option value="1080">1080p (Full HD)</option><option value="1440">1440p (2K)</option><option value="2160">2160p (4K)</option><option value="720">720p</option><option value="480">480p (draft)</option></select></label>
+            <label class="field"><span>Quality</span><select id="eRes"><option value="0">Original size (never smaller than your video)</option><option value="1080">1080p (Full HD)</option><option value="1440">1440p (2K)</option><option value="2160">2160p (4K)</option><option value="720">720p</option><option value="480">480p (draft)</option></select></label>
             <label class="field"><span>Frames per second</span><select id="eFps"><option value="24">24</option><option value="25">25</option><option value="30">30</option><option value="50">50</option><option value="60">60</option></select></label>
             <label class="field"><span>Background music volume</span><input id="eMusicVol" type="number" min="0" max="2" step="0.05"></label>
             <div class="wrap"><button type="button" id="eMusic">Choose background music</button><button type="button" class="quiet" id="eNoMusic">Remove</button><span id="eMusicName" class="hint" style="margin:0"></span></div>
           </details>
           <label class="field"><span>Title (optional)</span><input type="text" id="eTitle"></label>
-          <div class="wrap"><button type="button" id="ePreview" data-icon="eye" data-tip="Make a small quick preview">Quick preview</button><button type="button" class="primary" id="eExport" data-icon="download" data-tip="Render the finished video" data-key="Ctrl+E">Export</button></div>
+          <div class="wrap"><button type="button" id="ePreview" data-icon="eye" data-tip="A half-size draft just for checking. The Export button makes the full-quality video.">Draft preview (half size)</button><button type="button" class="primary" id="eExport" data-icon="download" data-tip="Render the finished video" data-key="Ctrl+E">Export</button></div>
           <p class="hint" id="eMsg" role="status" style="margin:0"></p>
         </div>
       </div>
@@ -660,6 +729,18 @@
         <button type="button" class="ico" id="eZoomFit" data-icon="maximize-2" data-tip="Fit the whole timeline" data-key="Shift+Z">Fit</button>
         <button type="button" class="quiet ico" id="eNew" data-icon="eraser" data-tip="Clear everything on the timeline" data-key="Ctrl+N">Clear all</button>
         <span id="eTotal" class="hint" style="margin:0"></span>
+      </div>
+      <div class="wrap seqbar" id="eSeqBar" aria-label="Sequences (small timelines)">
+        <div id="eSeqTabs" class="seqtabs" role="tablist"></div>
+        <button type="button" class="ico" id="eSeqNew" data-icon="plus" data-tip="Add another small timeline">New sequence</button>
+        <button type="button" class="ico quiet" id="eSeqRename" data-icon="pencil" data-tip="Rename this sequence">Rename</button>
+        <button type="button" class="ico quiet" id="eSeqDel" data-icon="trash-2" data-tip="Delete this sequence">Delete sequence</button>
+        <span class="sep"></span>
+        <button type="button" class="ico" id="eRngCopy" data-icon="copy" data-tip="Copy the marked range (I and O keys) or the selected piece to the clipboard">Copy range</button>
+        <button type="button" class="ico" id="eRngCut" data-icon="scissors" data-tip="Cut the marked range or the selected piece to the clipboard">Cut range</button>
+        <button type="button" class="ico" id="eRngPaste" data-icon="clipboard-paste" data-tip="Paste the clipboard into this sequence at the red line">Paste</button>
+        <span id="eClip" class="hint" style="margin:0"></span>
+        <button type="button" class="ico primary" id="eSeqExport" data-icon="download" data-tip="Export every sequence as its own short">Export all sequences</button>
       </div>
       <div class="tl" id="eScroll"><div id="eTracks"></div></div>
       <dialog id="eHelp" aria-label="Keyboard shortcuts"><h2>Keyboard shortcuts</h2><table id="eHelpTable"></table><p class="hint">These follow CapCut's usual desktop keys. Ctrl+click or Shift+click selects several items. Select an item to find masks, blend modes, curve speed, background removal, tracking and match cut.</p><form method="dialog"><button>Close</button></form></dialog>
@@ -819,6 +900,13 @@
 <dialog id="settings" aria-labelledby="settingsTitle">
   <div class="dlg-head"><h1 id="settingsTitle">Settings</h1><button type="button" id="closeSettings" class="quiet">Close</button></div>
   <div class="dlg-body">
+    <section>
+      <h2>Look of the app</h2>
+      <p class="hint" style="margin:0">Changes the shape of everything: corners, tables, cards, buttons. Dark or light mode still works on top of it (the Editor and Terminal looks are always dark).</p>
+      <label class="field"><span>Look</span><select id="lookSel">
+        <option value="studio">Studio (default, raised 3D buttons)</option><option value="editor">Editor (flat, dark, like a video editor)</option>
+        <option value="glass">Glass (soft, translucent)</option><option value="terminal">Terminal (sharp, monospace)</option><option value="paper">Paper (light, airy)</option></select></label>
+    </section>
     <section>
       <h2>Assistant</h2>
       <p class="hint" style="margin:0">The assistant needs an AI to think with. Pick one. ShortsForge sends your chat to that AI. Nothing else leaves your PC unless you switch on web search below.</p>
@@ -987,6 +1075,12 @@
   // ---- theme --------------------------------------------------------------------------------
   function applyTheme(t) { if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; }
   applyTheme(store.get('sf-theme'));
+  // The look (shape of the app): studio (default), editor (CapCut-like), glass, terminal, paper.
+  const LOOKS = ['studio', 'editor', 'glass', 'terminal', 'paper'];
+  function applyLook(v) { if (LOOKS.includes(v) && v !== 'studio') document.documentElement.dataset.look = v; else delete document.documentElement.dataset.look; }
+  applyLook(store.get('sf-look'));
+  document.addEventListener('change', e => { if (e.target.id === 'lookSel') window.SF.setLook(e.target.value); });
+  window.SF = Object.assign(window.SF || {}, { setLook(v) { applyLook(v); store.set('sf-look', v); const s = $('#lookSel'); if (s) s.value = LOOKS.includes(v) ? v : 'studio'; }, looks: LOOKS });
   $$('.toggle-theme').forEach(b => b.addEventListener('click', () => {
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
     const now = document.documentElement.dataset.theme || (dark ? 'dark' : 'light');
@@ -1139,7 +1233,7 @@
   async function openProject(name, flashIndex) {
     try {
       const p = await api('/api/project?name=' + encodeURIComponent(name));
-      current = p; setView('clips'); renderResults(p, flashIndex);
+      current = p; window.SF.ctx.project = p.name; setView('clips'); renderResults(p, flashIndex);
     } catch (e) { toast(e.message); }
   }
 
@@ -1179,6 +1273,7 @@
             <button class="primary f-save" type="button" ${editable && !busy ? '' : 'disabled'}>Export again</button>
             ${info.remote ? `<a class="dl" href="${fileUrl(p.name, 'clips', s.file)}" download="${esc(s.file)}"><button type="button">Download</button></a>` : '<button class="f-saveone" type="button" title="Copy this video to Videos\\ShortsForge">Save to PC</button>'}
             <button class="f-edit" type="button">Edit in editor</button>
+            <button class="f-del quiet" type="button" title="Delete this shot (you can undo it)">Delete</button>
             <button class="f-copy" type="button">Copy hashtags</button>
             ${s.post ? '<button class="f-copypost" type="button">Copy post text</button>' : ''}
             ${info.remote ? '' : '<button class="f-open" type="button">Show in folder</button>'}
@@ -1197,11 +1292,15 @@
         ${info.remote ? '' : '<button id="saveAllBtn" type="button">Save all to PC</button>'}
         <button id="combineBtn" type="button" ${busy ? 'disabled' : ''}>Combine all into one video</button>
         ${editable ? `<button id="reexBtn" type="button" title="Uses the Picture size and shape chosen on the Create screen" ${busy ? 'disabled' : ''}>Make all again in the chosen size</button>` : ''}
+        <button id="delAllBtn" type="button" class="quiet" title="Delete every shot of this project (you can undo them one by one)">Delete all shots</button>
+        ${p.deleted ? `<button id="undelBtn" type="button" class="quiet">Undo delete (${p.deleted})</button>` : ''}
+        <button id="delProjBtn" type="button" class="quiet" title="Delete this whole project. Your original video stays.">Delete project</button>
         <button id="backBtn" type="button">All projects</button></div></div>
       <div class="reel" aria-label="Timeline of the source video">${bars}${ticks}</div>
       <div class="reelscale"><span>0:00</span><span>${tc(dur)}</span></div>
       <p class="legend"><i style="background:var(--leader)"></i>clips ${hasKills ? '<i style="background:var(--kill);margin-left:12px"></i>kills found' : ''}</p>
       ${rows}
+      ${shorts.length ? stripCard(p, editable, busy, bust) : ''}
       ${editable ? `<div class="addclip card stack">
         <h2>Make a new clip from this video</h2>
         <p class="hint" style="margin:0">Type where it starts and ends (in seconds). It is added to this project.</p>
@@ -1215,6 +1314,32 @@
       </div>` : ''}`;
     $$('.clip').forEach(updateLen);
     if (flashIndex != null) { const el = $('#clip' + flashIndex); if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'center' }); } }
+  }
+  // The combined video: every shot one after another, cut from the ORIGINAL video so the shape can be
+  // changed again and again (9:16, 16:9, original ...) without losing quality.
+  function stripCard(p, editable, busy, bust) {
+    const st = p.strip, out = (p.meta && p.meta.output) || {};
+    const shapes = [['9:16', 'Vertical 9:16'], ['16:9', 'Wide 16:9 (desktop)'], ['1:1', 'Square 1:1'], ['4:5', 'Portrait 4:5'], ['original', 'Same as the original video']];
+    const want = st ? st.aspect : (out.aspect || '9:16');
+    const sizes = [[1080, '1080p'], [1440, '1440p (2K)'], [2160, '2160p (4K)'], [720, '720p'], [480, '480p (draft)'], [0, 'Original size']];
+    const have = st ? st.resolution : 1080;
+    return `<div class="card stack strip" id="stripCard">
+      <h2>All shots, one after another</h2>
+      <p class="hint" style="margin:0">One video made of every shot. It is cut from your original video each time, so you can change the shape or size without losing quality.</p>
+      ${st ? `<video src="${fileUrl(p.name, '_strip', 'strip.mp4')}&v=${bust}" controls playsinline preload="metadata"></video>
+        <p class="hint" style="margin:0">${st.pieces} shots, ${tc(st.seconds)}, ${esc(st.aspect)}${st.from_source ? ' (from the original video)' : ' (with captions and popups)'}.</p>` : ''}
+      <div class="times">
+        <label class="field"><span>Shape</span><select id="stAspect">${shapes.map(([v, t]) => `<option value="${v}" ${v === want ? 'selected' : ''}>${t}</option>`).join('')}<option value="custom">Type a size...</option></select></label>
+        <label class="field"><span>Sharpness</span><select id="stSize">${sizes.map(([v, t]) => `<option value="${v}" ${v === have ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="field"><span>Typed size (WxH)</span><input id="stCustom" type="text" placeholder="1280x720" size="10"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="stKeep" ${st && !st.from_source ? 'checked' : ''}> Keep captions and popups (joins the finished shorts; the shape is then fixed)</label>
+      <div class="actions">
+        <button class="primary" id="stBuild" type="button" ${busy ? 'disabled' : ''}>${st ? 'Make it again in this shape' : 'Make the combined video'}</button>
+        ${st ? `${info.remote ? `<a class="dl" href="${fileUrl(p.name, '_strip', 'strip.mp4')}" download="${esc(p.name)}_all.mp4"><button type="button">Download</button></a>` : '<button id="stSave" type="button">Save to PC</button>'}
+        <button id="stEditor" type="button">Send to editor</button>` : ''}
+      </div>
+    </div>`;
   }
   function updateLen(card) {
     const a = +$('.f-start', card).value, b = +$('.f-end', card).value;
@@ -1252,6 +1377,45 @@
     if (e.target.id === 'reexBtn' && current) {
       return startTask('/api/reexport_all', { project: current.name, output: outputOptions() },
         () => openProject(current.name), 'Making every clip again');
+    }
+    if (e.target.id === 'stBuild' && current) {
+      let aspect = $('#stAspect').value;
+      if (aspect === 'custom') { aspect = $('#stCustom').value.trim(); if (!/^\d{3,4}\s*[x×]\s*\d{3,4}$/i.test(aspect)) return toast('Type a size like 1280x720.'); aspect = aspect.replace(/\s|×/g, m => m === '×' ? 'x' : ''); }
+      return startTask('/api/strip_build', { project: current.name, aspect, size: +$('#stSize').value, keep_captions: $('#stKeep').checked },
+        () => openProject(current.name), 'Joining the shots');
+    }
+    if (e.target.id === 'stEditor' && current) {
+      try { await api('/api/strip_editor', { project: current.name }); setView('editor'); if (window.SF.editorReload) window.SF.editorReload(); toast('The combined video is in the editor.'); }
+      catch (err) { toast(err.message); }
+      return;
+    }
+    if (e.target.id === 'stSave' && current) {
+      try { const r = await api('/api/save_strip', { project: current.name }); toast('Saved to ' + r.folder); } catch (err) { toast(err.message); }
+      return;
+    }
+    if (e.target.id === 'delAllBtn' && current) {
+      if (!confirm('Delete all ' + current.shorts.length + ' shots of this project?\nYou can bring them back one by one with Undo delete.')) return;
+      try { current = await api('/api/clip_delete', { project: current.name, all: true }); renderResults(current); toast('Deleted. Use "Undo delete" to bring them back.'); }
+      catch (err) { toast(err.message); }
+      return;
+    }
+    if (e.target.id === 'undelBtn' && current) {
+      try { const r = await api('/api/clip_restore', { project: current.name }); current = r; renderResults(current); toast('Brought back: ' + (r.restored || 'a shot')); }
+      catch (err) { toast(err.message); }
+      return;
+    }
+    if (e.target.id === 'delProjBtn' && current) {
+      if (!confirm('Delete the whole project "' + current.name + '" and all its shots?\nYour original video is not deleted.')) return;
+      try { await api('/api/project_delete', { project: current.name }); current = null; $('#results').hidden = true; $('#clipsList').hidden = false; delete window.SF.ctx.project; loadRecent(); toast('Project deleted.'); }
+      catch (err) { toast(err.message); }
+      return;
+    }
+    const delOne = e.target.closest('.f-del');
+    if (delOne && current) {
+      const i = +delOne.closest('.clip').dataset.i;
+      try { const r = await api('/api/clip_delete', { project: current.name, numbers: [i + 1] }); current = r; renderResults(current); toast('Shot deleted.', 'Undo', async () => { current = await api('/api/clip_restore', { project: current.name }); renderResults(current); }); }
+      catch (err) { toast(err.message); }
+      return;
     }
     if (e.target.id === 'backBtn') { current = null; $('#results').hidden = true; $('#clipsList').hidden = false; loadRecent(); return; }
     if (e.target.classList.contains('f-add') && current) {
@@ -1402,6 +1566,8 @@
       if (window.SF.editorKeysReload) window.SF.editorKeysReload();
     } else if (a.do === 'copy_report') {
       if (window.SF.copyReport) window.SF.copyReport();
+    } else if (a.do === 'look') {
+      if (window.SF.setLook) window.SF.setLook(a.value);
     } else if (a.do === 'editor_reload') {
       if (window.SF.editorReload) window.SF.editorReload();
     } else if (a.do === 'refresh') {

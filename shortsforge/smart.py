@@ -122,24 +122,40 @@ def excitement(video, duration: float, roi=None, log=print) -> dict:
 
 
 def pick_moments(clues: dict, duration: float, count: int, length: float = 16.0) -> list:
-    """The best non-overlapping windows as 'plays' (same shape as highlights.py uses)."""
+    """The best non-overlapping windows as 'plays' (same shape as highlights.py uses).
+
+    WHY (v0.16): before, ONE loud peak could win, and weak windows were used to fill up the count, so
+         some of the 5 shots were random. Now a window is judged on how much happens ACROSS it
+         (sustained fighting beats a single bang) and a window with too little going on is skipped:
+         you may get fewer than `count` shots, but each one has action in it.
+    HOW: score = average of the clue line over the window + a bonus for sharp sounds repeating.
+    """
     total = clues["total"]
     length = min(length, duration)
+    span = max(1, int(length / HOP))
     words = {"shots": "lots of sharp sounds", "loud": "loud audio",
              "motion": "fast movement", "feed": "new text in the kill-feed corner"}
+    # Average over the window (a running mean), and how many half-seconds in it have sharp sounds.
+    kernel = np.ones(span) / span
+    sustained = np.convolve(total, kernel, mode="same")
+    bursts = np.convolve((clues["shots"] > 0.35).astype(float), kernel, mode="same")
+    score_line = 0.6 * sustained + 0.25 * bursts + 0.15 * total
+    floor = max(0.12, float(np.percentile(score_line, 75)) * 0.8)     # clearly above this video's usual level
     plays = []
-    for j in np.argsort(total)[::-1]:
-        if len(plays) >= count or total[j] < 0.05:
+    for j in np.argsort(score_line)[::-1]:
+        if len(plays) >= count or score_line[j] < floor:
             break
         centre = (j + 0.5) * HOP
         start = max(0.0, min(duration - length, centre - length * 0.55))
         end = start + length
-        if any(start < p["end"] and end > p["start"] for p in plays):
+        if any(start < p["end"] + 3 and end > p["start"] - 3 for p in plays):
             continue
         a, b = int(start / HOP), max(int(start / HOP) + 1, int(end / HOP))
+        if float((clues["shots"][a:b] > 0.35).mean()) < 0.05 and float(clues["feed"][a:b].max()) < 0.5:
+            continue                                  # no gunfire-like sound and no feed activity: not a fight
         means = {k: float(clues[k][a:b].max()) for k in words}
         reasons = [words[k] for k in sorted(means, key=means.get, reverse=True) if means[k] > 0.4][:3]
-        score = round(float(min(1.0, total[j])) * 100, 1)
+        score = round(float(min(1.0, score_line[j] * 1.5)) * 100, 1)
         plays.append({"kills": [], "count": 0, "start": start, "end": end, "label": "ACTION MOMENT",
                       "score": {"total": score, "base": score, "speed": 0, "energy": 0,
                                 "reasons": reasons + ["NOT a confirmed kill"]}})

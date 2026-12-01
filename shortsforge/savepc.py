@@ -68,3 +68,14 @@ def save_clips(project_dir: Path, numbers=None) -> dict:
         shutil.copy2(source, target)
         files.append(str(target))
     return {"folder": str(folder), "files": files, "count": len(files)}
+
+
+def save_file(source, name: str, project_name: str = "") -> dict:
+    """Copy ONE finished file (for example the combined video) to the save folder."""
+    source = Path(source)
+    if not source.is_file():
+        raise ValueError("Make the combined video first.")
+    folder = save_folder(project_name)
+    target = _free_name(folder, re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name))
+    shutil.copy2(source, target)
+    return {"folder": str(folder), "files": [str(target)], "count": 1}

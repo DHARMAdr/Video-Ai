@@ -168,6 +168,8 @@ _STR, _NUM, _INT, _BOOL = ({"type": "string"}, {"type": "number"}, {"type": "int
 _CLIPS = {"type": "array", "items": {"type": "integer"}, "description": "Clip numbers, starting at 1"}
 
 TOOLS += [
+    _tool("set_look", "Change the look of the whole app (shape of tables, cards, buttons). One of: studio, "
+          "editor, glass, terminal, paper.", {"look": _STR}, ["look"]),
     _tool("open_screen", "Show a screen of the app to the user.",
           {"screen": {"type": "string", "enum": ["create", "clips", "find", "teach", "editor", "ask", "settings", "activity"]}},
           ["screen"]),
@@ -192,6 +194,29 @@ TOOLS += [
     _tool("delete_clip", "Remove a clip from a project (it can be restored).",
           {"project": _STR, "clip_number": _INT}, ["project", "clip_number"]),
     _tool("restore_clip", "Bring back the clip deleted last in a project.", {"project": _STR}, ["project"]),
+    _tool("delete_clips", "Delete SEVERAL clips of a project at once, or ALL of them (all=true). They can be "
+          "restored one by one.",
+          {"project": _STR, "all": _BOOL, "clip_numbers": {"type": "array", "items": {"type": "integer"}}},
+          ["project"]),
+    _tool("delete_project", "Delete a whole project (all its clips). Ask the user to confirm first and pass "
+          "confirm=true only after they said yes. The original video is never deleted.",
+          {"project": _STR, "confirm": _BOOL}, ["project", "confirm"]),
+    _tool("make_strip", "Join every short of a project into ONE video shown below the shorts. It is cut from "
+          "the ORIGINAL video, so any shape or size can be chosen without losing quality. "
+          "shape: 9:16, 16:9, 1:1, 4:5, original or a typed size like 1280x720.",
+          {"project": _STR, "shape": _STR, "size": {"type": "integer", "description": "short side in pixels, 0 = original"},
+           "keep_captions": _BOOL}, ["project"]),
+    _tool("strip_to_editor", "Open the combined video of a project in the editor for more changes.",
+          {"project": _STR}, ["project"]),
+    _tool("editor_sequence", "Work with several small timelines (sequences) in the editor. action: list, new "
+          "(name optional), switch (name like 'Sequence 2'), rename, delete, copy or cut (give start_seconds and "
+          "end_seconds of the active timeline), paste (adds the copied pieces to the active sequence, at_seconds "
+          "optional), export_all (each sequence becomes its own short).",
+          {"action": _STR, "name": _STR, "start_seconds": _NUM, "end_seconds": _NUM, "at_seconds": _NUM}, ["action"]),
+    _tool("editor_set_outputs", "Export the editor timeline in several shapes at once, e.g. mobile 9:16 and "
+          "desktop 16:9. Give a list of shapes (9:16, 16:9, 1:1, 4:5, original or typed like 1280x720); the first "
+          "is the main output. Empty list = one output.",
+          {"shapes": {"type": "array", "items": _STR}, "size": {"type": "integer"}}, ["shapes"]),
     _tool("learn_kills", "Teach the app what the user's kills look like: give a video and the times "
           "(seconds) where the user got a kill.",
           {"video": _STR, "times": {"type": "array", "items": {"type": "number"}}}, ["video", "times"]),
@@ -296,7 +321,8 @@ TOOLS.append({"name": "write_post_texts",
                   "required": ["project"]}})
 # Not allowed after reading web pages in the same message (a page could try to give orders).
 CHANGING_TOOLS = {"make_shorts", "trim_clip", "add_clip", "remember_note", "write_post_texts",
-                  "edit_clips", "delete_clip", "restore_clip", "learn_kills", "set_options",
+                  "edit_clips", "delete_clip", "restore_clip", "delete_clips", "delete_project", "make_strip",
+                  "strip_to_editor", "editor_set_outputs", "editor_sequence", "set_look", "learn_kills", "set_options",
                   "open_folder", "find_scene", "save_to_pc", "combine_all", "set_settings",
                   "editor_add_video", "editor_keep_range", "editor_remove_range", "editor_split",
                   "editor_delete_piece", "editor_move_piece", "editor_change", "editor_add_text",
@@ -322,6 +348,13 @@ class ToolBox:
         self.context = dict(getattr(state, "context", None) or {})
 
     # ----- tools that work the window and the editor -----
+    def t_set_look(self, look):
+        look = str(look).lower().strip()
+        if look not in ("studio", "editor", "glass", "terminal", "paper"):
+            raise ValueError("Looks: studio, editor, glass, terminal, paper.")
+        self.ui.append({"do": "look", "value": look})
+        return {"done": True, "look": look}
+
     def t_open_screen(self, screen):
         if screen not in ("create", "clips", "find", "teach", "editor", "ask", "settings", "activity"):
             raise ValueError("There is no such screen.")
@@ -371,6 +404,92 @@ class ToolBox:
         entry = edits.delete_clip(self._project(project), int(clip_number))
         self.ui.append({"do": "refresh"})
         return {"done": True, "deleted": entry.get("title"), "note": "It can be restored."}
+
+    def t_delete_clips(self, project, all=False, clip_numbers=None):
+        from . import edits
+        if self._busy():
+            return {"error": "Another task is still running. Try again when it finishes."}
+        count = edits.delete_clips(self._project(project), None if all else (clip_numbers or []))
+        self.ui.append({"do": "refresh"})
+        return {"done": True, "deleted": count, "note": "Each can be restored (newest first)."}
+
+    def t_delete_project(self, project, confirm=False):
+        from . import edits
+        if not confirm:
+            return {"error": "Ask the user to confirm first, then call again with confirm=true."}
+        if self._busy():
+            return {"error": "Another task is still running. Try again when it finishes."}
+        folder = self._project(project)
+        edits.delete_project(self.state.out_dir, folder.name)
+        self.ui.append({"do": "refresh"})
+        return {"done": True, "deleted_project": folder.name}
+
+    def t_make_strip(self, project, shape="9:16", size=1080, keep_captions=False):
+        from . import server
+        self._project(project)
+        if self._busy():
+            return {"started": False, "error": "Another task is still running."}
+        job = self.state.jobs.start("strip", server.make_strip_job(self.state, {
+            "project": project, "aspect": shape, "size": size, "keep_captions": bool(keep_captions)}))
+        self.started_jobs.append(job.id)
+        self.ui.append({"do": "refresh"})
+        return {"started": True, "job_id": job.id}
+
+    def t_strip_to_editor(self, project):
+        from .. import combine
+        combine.strip_to_editor(self._project(project), self.state.out_dir)
+        self.ui.append({"do": "editor_reload"})
+        self.ui.append({"do": "open", "screen": "editor"})
+        return {"done": True}
+
+    def t_editor_sequence(self, action, name="", start_seconds=None, end_seconds=None, at_seconds=None):
+        from .. import sequences
+        out = self.state.out_dir
+        try:
+            if action == "list":
+                data = sequences.listing(out)
+            elif action == "new":
+                data = sequences.new(out, name)
+            elif action == "switch":
+                data = sequences.switch(out, name)
+            elif action == "rename":
+                active = next(r for r in sequences.listing(out)["sequences"] if r["active"])
+                data = sequences.rename(out, active["id"], name)
+            elif action == "delete":
+                target = next((r for r in sequences.listing(out)["sequences"]
+                               if name and name.lower() in (r["name"].lower(), r["id"])), None)
+                data = sequences.delete(out, (target or next(r for r in sequences.listing(out)["sequences"] if r["active"]))["id"])
+            elif action in ("copy", "cut"):
+                data = sequences.copy_range(out, start_seconds or 0, end_seconds or 0, cut=(action == "cut"))
+            elif action == "paste":
+                data = sequences.paste_here(out, at_seconds)
+            elif action == "export_all":
+                job = self.state.jobs.start("export", lambda log: sequences.export_all(out, log))
+                self.started_jobs.append(job.id)
+                return {"started": True, "job_id": job.id}
+            else:
+                return {"error": "Unknown sequence action."}
+        except ValueError as exc:
+            return {"error": str(exc)}
+        self.ui.append({"do": "editor_reload"})
+        self.ui.append({"do": "open", "screen": "editor"})
+        return {"done": True, **data}
+
+    def t_editor_set_outputs(self, shapes, size=None):
+        shapes = [str(x) for x in (shapes or [])]
+        for x in shapes:
+            if x not in editor.SIZES and not editor.parse_custom(x):
+                return {"error": f"Unknown shape {x}. Use 9:16, 16:9, 1:1, 4:5, original or a size like 1280x720."}
+        def apply(tl):
+            tl = dict(tl)
+            if shapes:
+                tl["aspect"] = shapes[0]
+                tl["outputs"] = [{"aspect": x, "resolution": size if size is not None else tl.get("resolution", 1080)}
+                                 for x in shapes[1:editor.MAX_OUTPUTS + 1]]
+            else:
+                tl["outputs"] = []
+            return tl
+        return self._edit(lambda tl: apply(tl))
 
     def t_restore_clip(self, project):
         from . import edits
@@ -693,12 +812,19 @@ class ToolBox:
                                           f"clip(s) of {a.get('project', '')}" if "written" in r
                                           else "Could not write titles"),
         "web_search": lambda a, r: f"Searched the web for '{a.get('query', '')}'",
+        "set_look": lambda a, r: f"Changed the look to {a.get('look')}",
         "open_screen": lambda a, r: f"Opened the {a.get('screen', '')} screen",
         "set_options": lambda a, r: "Changed the options",
         "edit_clips": lambda a, r: ("Started editing" if "started" in r else "Could not edit"),
         "delete_clip": lambda a, r: (f"Deleted clip {a.get('clip_number')}" if "done" in r
                                      else "Could not delete"),
         "restore_clip": lambda a, r: "Brought back a clip" if "done" in r else "Nothing to bring back",
+        "delete_clips": lambda a, r: f"Deleted {r['deleted']} clip(s)" if "done" in r else "Could not delete",
+        "delete_project": lambda a, r: "Deleted the project" if "done" in r else "Did not delete the project",
+        "make_strip": lambda a, r: "Started the combined video" if r.get("started") else "Could not combine",
+        "strip_to_editor": lambda a, r: "Opened the combined video in the editor",
+        "editor_sequence": lambda a, r: "Sequence action failed" if "error" in r else f"Sequence: {a.get('action')}",
+        "editor_set_outputs": lambda a, r: "Set the outputs" if "error" not in r else "Could not set the outputs",
         "learn_kills": lambda a, r: "Started learning your kills" if r.get("started") else "Could not learn",
         "teach_status": lambda a, r: "Checked what was learned",
         "open_folder": lambda a, r: "Opened the folder",

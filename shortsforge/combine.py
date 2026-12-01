@@ -53,6 +53,79 @@ def build_timeline(project_dir: Path, order: str = "made", transition: str = "no
             "transition": {"type": transition, "seconds": 0.5}}
 
 
+STRIP = "_strip"
+
+
+def build_source_timeline(project_dir: Path, aspect: str = "9:16", resolution: int = 1080, fit: str = "crop",
+                          transition: str = "none") -> dict:
+    """A timeline that cuts every short straight from the ORIGINAL video (not from the finished clips).
+
+    WHY: a finished short is already cropped to one shape. Re-framing THAT file again would throw away
+         picture. Cutting from the original every time lets you switch 9:16 / 16:9 / 1:1 / original
+         as often as you like without losing quality.
+    HOW: one segment per short using its start and end in the original video.
+    """
+    project_dir = Path(project_dir)
+    entries = json.loads((project_dir / "shorts.json").read_text(encoding="utf-8"))
+    meta = json.loads((project_dir / "project.json").read_text(encoding="utf-8"))
+    source = Path(str(meta.get("video") or ""))
+    if not source.is_file():
+        raise ValueError("The original video is not on this PC any more, so the shorts cannot be "
+                         "cut again from it. Use 'keep captions' (it joins the finished shorts).")
+    segments = [{"source": str(source), "start": float(e["start"]), "end": float(e["end"])}
+                for e in entries if float(e.get("end", 0)) > float(e.get("start", 0))]
+    if not segments:
+        raise ValueError("This project has no clips to combine.")
+    transition = transition if transition in editor.TRANSITIONS else "none"
+    return {"aspect": aspect if aspect in editor.SIZES or editor.parse_custom(aspect) else "9:16",
+            "fit": fit if fit in editor.FITS else "crop", "resolution": resolution, "segments": segments,
+            "texts": [], "transition": {"type": transition, "seconds": 0.5}}
+
+
+def make_strip(project_dir: Path, aspect: str = "9:16", resolution: int = 1080, fit: str = "crop",
+               transition: str = "none", from_source: bool = True, log=print) -> dict:
+    """Join all shorts of a project into one video INSIDE the project (below the shorts in the window).
+
+    The timeline is saved next to it, so 'Send to editor' can open it for more editing.
+    """
+    project_dir = Path(project_dir)
+    if from_source:
+        timeline = build_source_timeline(project_dir, aspect, resolution, fit, transition)
+    else:
+        timeline = build_timeline(project_dir, "made", transition, aspect, resolution)
+        timeline["fit"] = fit if fit in editor.FITS else "crop"
+    folder = project_dir / STRIP
+    folder.mkdir(exist_ok=True)
+    seconds = editor.render(timeline, folder / "strip.mp4", log=log)
+    info = {"aspect": timeline["aspect"], "resolution": resolution, "fit": timeline["fit"],
+            "from_source": from_source, "seconds": round(seconds, 2), "pieces": len(timeline["segments"]),
+            "made": __import__("time").time()}
+    (folder / "timeline.json").write_text(json.dumps(timeline, indent=1), encoding="utf-8")
+    (folder / "info.json").write_text(json.dumps(info), encoding="utf-8")
+    return info
+
+
+def read_strip(project_dir: Path):
+    """What the combined strip of a project is, or None when it was not made yet."""
+    folder = Path(project_dir) / STRIP
+    try:
+        info = json.loads((folder / "info.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return info if (folder / "strip.mp4").is_file() else None
+
+
+def strip_to_editor(project_dir: Path, out_dir: Path) -> dict:
+    """Put the strip's timeline in the editor as the current draft (so it can be cropped, given effects ...)."""
+    from .app import edits
+    try:
+        timeline = json.loads((Path(project_dir) / STRIP / "timeline.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError("Make the combined video first.")
+    edits.save_draft(out_dir, timeline)
+    return timeline
+
+
 def combine(project_dir: Path, out_dir: Path, order: str = "made", transition: str = "none",
             render: bool = True, log=print) -> dict:
     """Make the combined timeline; optionally render it. Returns {'timeline', 'file'?, 'seconds'?}."""

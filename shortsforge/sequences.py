@@ -1,0 +1,183 @@
+"""
+sequences.py - several small timelines ("sequences") in the same editor, like CapCut's multiple timelines.
+
+WHY it exists:
+    You want to cut a few minutes from one long video, cut a few from another, put each result on its
+    own small timeline, and export each one as its own short. Before, the editor had ONE timeline only.
+
+HOW it works:
+    - The editor's normal draft (_editor/draft.json) is always the ACTIVE sequence. Nothing else in the
+      app had to change: every editor tool keeps working on the active one.
+    - _editor/sequences.json keeps the other sequences and a clipboard:
+          {"active": "s1", "items": [{"id", "name", "timeline"}], "clipboard": {"segments": [...]}}
+    - new / switch save the active timeline back into its slot first, so nothing is lost.
+    - copy_range / cut_range put the pieces between two times on the clipboard (cut also removes them);
+      paste_here adds the clipboard to the end of the active sequence (or at a time).
+    - The ORIGINAL video is always the source, so pasted pieces keep full quality.
+
+HOW TO IMPROVE:
+    - Paste at the playhead with a ripple; copy overlays and texts too; drag a range between tabs.
+"""
+
+import json
+from pathlib import Path
+
+from . import editor, timeline_ops
+
+MAX_SEQUENCES = 12
+
+
+def _paths(out_dir):
+    folder = Path(out_dir) / "_editor"
+    return folder, folder / "sequences.json"
+
+
+def _read(out_dir) -> dict:
+    """The saved store, always in a clean shape (a default one when there is none yet)."""
+    _, file = _paths(out_dir)
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    items = [i for i in data.get("items", []) if isinstance(i, dict) and i.get("id")]
+    if not items:
+        items = [{"id": "s1", "name": "Sequence 1", "timeline": None}]
+    active = data.get("active") if data.get("active") in {i["id"] for i in items} else items[0]["id"]
+    clip = data.get("clipboard") if isinstance(data.get("clipboard"), dict) else None
+    return {"active": active, "items": items, "clipboard": clip}
+
+
+def _write(out_dir, data: dict) -> None:
+    folder, file = _paths(out_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _park_active(out_dir, data: dict) -> None:
+    """Copy the editor's current draft into the active sequence's slot."""
+    draft = timeline_ops.Draft(out_dir)
+    for item in data["items"]:
+        if item["id"] == data["active"]:
+            item["timeline"] = draft.load()
+
+
+def listing(out_dir) -> dict:
+    """What the tab bar shows: names, which is active, how long each is, and whether the clipboard is full."""
+    data = _read(out_dir)
+    _park_active(out_dir, data)
+    rows = []
+    for item in data["items"]:
+        tl = item["timeline"] or timeline_ops.empty()
+        rows.append({"id": item["id"], "name": item["name"], "active": item["id"] == data["active"],
+                     "pieces": len(tl.get("segments", [])), "seconds": round(timeline_ops.total_length(tl), 1)})
+    clip = data["clipboard"]
+    return {"sequences": rows, "clipboard": len(clip["segments"]) if clip else 0,
+            "clipboard_seconds": round(sum(timeline_ops.piece_length(s) for s in clip["segments"]), 1) if clip else 0}
+
+
+def new(out_dir, name: str = "") -> dict:
+    data = _read(out_dir)
+    if len(data["items"]) >= MAX_SEQUENCES:
+        raise ValueError(f"You can have up to {MAX_SEQUENCES} sequences. Delete one first.")
+    _park_active(out_dir, data)
+    numbers = [int(i["id"][1:]) for i in data["items"] if i["id"][1:].isdigit()]
+    ident = f"s{max(numbers or [0]) + 1}"
+    data["items"].append({"id": ident, "name": str(name).strip()[:40] or f"Sequence {len(data['items']) + 1}",
+                          "timeline": timeline_ops.empty()})
+    data["active"] = ident
+    timeline_ops.Draft(out_dir)._save(timeline_ops.empty())
+    _write(out_dir, data)
+    return listing(out_dir)
+
+
+def switch(out_dir, ident: str) -> dict:
+    data = _read(out_dir)
+    target = next((i for i in data["items"] if i["id"] == ident or i["name"].lower() == str(ident).lower()), None)
+    if not target:
+        raise ValueError("There is no such sequence.")
+    _park_active(out_dir, data)
+    data["active"] = target["id"]
+    timeline_ops.Draft(out_dir)._save(target["timeline"] or timeline_ops.empty())
+    _write(out_dir, data)
+    return listing(out_dir)
+
+
+def rename(out_dir, ident: str, name: str) -> dict:
+    data = _read(out_dir)
+    for item in data["items"]:
+        if item["id"] == ident:
+            item["name"] = str(name).strip()[:40] or item["name"]
+    _write(out_dir, data)
+    return listing(out_dir)
+
+
+def delete(out_dir, ident: str) -> dict:
+    data = _read(out_dir)
+    if len(data["items"]) <= 1:
+        raise ValueError("You need at least one sequence. Use Clear all to empty it.")
+    _park_active(out_dir, data)
+    data["items"] = [i for i in data["items"] if i["id"] != ident]
+    if data["active"] == ident:
+        data["active"] = data["items"][0]["id"]
+        timeline_ops.Draft(out_dir)._save(data["items"][0]["timeline"] or timeline_ops.empty())
+    _write(out_dir, data)
+    return listing(out_dir)
+
+
+def copy_range(out_dir, start: float, end: float, cut: bool = False) -> dict:
+    """Put the pieces between two timeline times on the clipboard (cut=True also removes them)."""
+    draft = timeline_ops.Draft(out_dir)
+    tl = draft.load()
+    if not tl["segments"]:
+        raise ValueError("The timeline is empty. There is nothing to copy.")
+    if not end > start >= 0:
+        raise ValueError("The end must be after the start.")
+    kept = timeline_ops.keep_range(tl, float(start), float(end))
+    if not kept["segments"]:
+        raise ValueError("Nothing is inside that range.")
+    data = _read(out_dir)
+    data["clipboard"] = {"segments": json.loads(json.dumps(kept["segments"]))}
+    _write(out_dir, data)
+    if cut:
+        draft.apply(timeline_ops.remove_range, float(start), float(end))
+    return listing(out_dir)
+
+
+def paste_here(out_dir, at=None) -> dict:
+    """Add the clipboard to the active sequence: at the end, or before the piece that starts after `at`."""
+    data = _read(out_dir)
+    clip = data["clipboard"]
+    if not clip or not clip["segments"]:
+        raise ValueError("The clipboard is empty. Copy a range first.")
+    pieces = json.loads(json.dumps(clip["segments"]))
+
+    def add(tl):
+        tl = timeline_ops._copy(tl)
+        index = len(tl["segments"])
+        if at is not None:
+            for i, start in enumerate(timeline_ops._starts(tl)):
+                if start >= float(at) - 0.001:
+                    index = i
+                    break
+        tl["segments"][index:index] = pieces
+        return tl
+    timeline_ops.Draft(out_dir).apply(add)
+    return listing(out_dir)
+
+
+def export_all(out_dir, log=print) -> dict:
+    """Export EVERY sequence that has video as its own short (each with its own title and outputs)."""
+    from .app import edits
+    data = _read(out_dir)
+    _park_active(out_dir, data)
+    done = []
+    for item in data["items"]:
+        tl = item["timeline"]
+        if not tl or not tl.get("segments"):
+            continue
+        log(f"Exporting {item['name']} ...")
+        result = edits.export(Path(out_dir), tl, item["name"], log=log)
+        done.extend(result["files"])
+    if not done:
+        raise ValueError("None of the sequences has a video on it yet.")
+    return {"files": done, "project_name": edits.EDITS}

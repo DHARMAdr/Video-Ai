@@ -117,6 +117,15 @@ def build(state) -> str:
         parts.append(f"[{e['time']}] {e['where']}{n}: {e['message']}")
         if e["trace"]:
             parts.append(e["trace"])
+    ctx = getattr(state, "context", None) or {}
+    parts.append("Screen / open video: " + json.dumps({k: ctx[k] for k in ("view", "video", "start", "end") if k in ctx}))
+    try:                                                     # commands Forge did not understand (see _log_gap)
+        gaps = (Path(state.out_dir) / "_gaps.jsonl").read_text(encoding="utf-8").splitlines()[-15:]
+    except OSError:
+        gaps = []
+    if gaps:
+        parts.append(f"\n=== Commands Forge did not understand ({len(gaps)} latest) ===")
+        parts.extend(gaps)
     parts.append("\n=== Recent tasks ===")
     for j in activity(state, 60)["jobs"][:6]:
         parts.append(f"- {j['kind']} [{j['status']}] started {j['started']}" + (f" - {j['error']}" if j["error"] else ""))

@@ -15,7 +15,7 @@
 (() => {
   const SF = window.SF, $ = s => document.querySelector(s), esc = SF.esc;
   const video = $('#eVideo'), layers = $('#eLayers'), tracks = $('#eTracks'), scroller = $('#eScroll');
-  const EMPTY = () => ({ aspect: '9:16', fit: 'crop', resolution: 1080, fps: 30, transition: { type: 'none', seconds: 0.5 }, segments: [], overlays: [], texts: [], audio: [], music: null, range: null });
+  const EMPTY = () => ({ aspect: '9:16', fit: 'crop', resolution: 1080, fps: 30, transition: { type: 'none', seconds: 0.5 }, segments: [], outputs: [], overlays: [], texts: [], audio: [], music: null, range: null });
   const SEG = { speed: 1, volume: 1, filter: 'none', effect: 'none', brightness: 0, contrast: 1, saturation: 1, zoom: 1, pan_x: 0, pan_y: 0, rotate: 0, mirror: false, reverse: false, fade_in: 0, fade_out: 0, freeze: 0, disabled: false, keyframes: [], curve: '', bg: '', mask: null };
   const CSS = { 'black and white': 'grayscale(1)', warm: 'sepia(.25) saturate(1.2)', cool: 'hue-rotate(10deg) saturate(.95)', vivid: 'saturate(1.55) contrast(1.1)',
     cinematic: 'contrast(1.12) saturate(.92)', vintage: 'sepia(.45) contrast(.95)', faded: 'contrast(.85) saturate(.75) brightness(1.06)', sepia: 'sepia(1)', negative: 'invert(1)' };
@@ -247,7 +247,7 @@
     $('#eMusicName').textContent = line.music ? name(line.music.path) : 'No music';
     $('#eMusicVol').value = line.music ? line.music.volume : 0.35;
     $('#eStage').style.aspectRatio = line.aspect.replace(':', ' / ');
-    inspector(); drawHead(); drawLayers();
+    inspector(); drawHead(); drawLayers(); drawOutputs();
   }
   function drawHead() {
     const head = tracks.querySelector('.playhead');
@@ -766,6 +766,91 @@
   $('#eRes').addEventListener('change', e => edit(() => { line.resolution = +e.target.value; }));
   $('#eFps').addEventListener('change', e => edit(() => { line.fps = +e.target.value; }));
 
+  // ---- several outputs at once (desktop AND mobile in one click) ----
+  const OUT_CHOICES = [['9:16', 'Mobile 9:16'], ['16:9', 'Desktop 16:9'], ['1:1', 'Square 1:1'], ['4:5', 'Portrait 4:5'], ['original', 'Same as the video']];
+  const outKey = o => o.aspect;
+  function drawOutputs() {
+    const have = new Set((line.outputs || []).map(outKey));
+    const customs = [...have].filter(a => !OUT_CHOICES.some(([v]) => v === a));
+    $('#eOutBoxes').innerHTML = [...OUT_CHOICES, ...customs.map(c => [c, c])].map(([v, t]) =>
+      `<label><input type="checkbox" data-out="${esc(v)}" ${have.has(v) ? 'checked' : ''} ${v === line.aspect ? 'disabled title="This is the main output"' : ''}> ${esc(t)}</label>`).join('');
+    const box = $('#eStage2Box'), first = (line.outputs || [])[0];
+    box.hidden = !first;
+    if (first) {
+      const dims = /^(\d+)x(\d+)$/.exec(first.aspect), ratio = dims ? +dims[1] / +dims[2] : first.aspect === 'original' ? (video.videoWidth || 16) / (video.videoHeight || 9) : first.aspect.split(':')[0] / first.aspect.split(':')[1];
+      const c = $('#eStage2'); c.height = 150; c.width = Math.round(150 * ratio); c.dataset.ratio = ratio;
+      $('#eStage2Label').textContent = 'Output 2: ' + first.aspect + (line.outputs.length > 1 ? ' (+' + (line.outputs.length - 1) + ' more)' : '') + ' (preview is centred; the export follows "How the picture fits")';
+      mirror();
+    }
+  }
+  // The second space follows the main preview (centre crop, like CapCut's second canvas).
+  let mirroring = false;
+  function mirror() {
+    if (mirroring) return; mirroring = true;
+    const loop = () => {
+      const c = $('#eStage2'), box = $('#eStage2Box');
+      if (box.hidden || !$('#view-editor') || $('#view-editor').hidden) { mirroring = false; return; }
+      if (video.videoWidth) {
+        const r = +c.dataset.ratio || 1, vw = video.videoWidth, vh = video.videoHeight;
+        let sw = vw, sh = vw / r; if (sh > vh) { sh = vh; sw = vh * r; }
+        try { c.getContext('2d').drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, c.width, c.height); } catch (e) { /* not ready */ }
+      }
+      requestAnimationFrame(loop);
+    };
+    loop();
+  }
+  $('#eOutBoxes').addEventListener('change', e => {
+    const v = e.target.dataset.out; if (!v) return;
+    edit(() => {
+      line.outputs = (line.outputs || []).filter(o => o.aspect !== v);
+      if (e.target.checked && line.outputs.length < 4) line.outputs.push({ aspect: v, resolution: line.resolution });
+    });
+  });
+  $('#eOutAdd').addEventListener('click', () => {
+    const m = /^\s*(\d{3,4})\s*[x×*]\s*(\d{3,4})\s*$/i.exec($('#eOutCustom').value);
+    if (!m) return SF.toast('Type a size like 1280x720.');
+    if ((line.outputs || []).length >= 4) return SF.toast('Up to 4 extra outputs.');
+    edit(() => { (line.outputs = line.outputs || []).push({ aspect: m[1] + 'x' + m[2], resolution: line.resolution }); });
+    $('#eOutCustom').value = '';
+  });
+
+  // ---- sequences: several small timelines, copy / cut / paste between them ----
+  async function seqCall(body) {
+    await SF.api('/api/editor', { action: 'save', timeline: line });          // save what is on screen first
+    return SF.api('/api/seq', body);
+  }
+  async function drawSeq(data) {
+    try { data = data || await SF.api('/api/seq', { do: 'list' }); } catch (e) { return; }
+    $('#eSeqTabs').innerHTML = data.sequences.map(r => `<button type="button" role="tab" data-seq="${r.id}" aria-selected="${r.active}" title="${r.pieces} pieces, ${r.seconds} s">${esc(r.name)}</button>`).join('');
+    $('#eClip').textContent = data.clipboard ? `Clipboard: ${data.clipboard} piece(s), ${data.clipboard_seconds} s` : '';
+    $('#eSeqDel').disabled = data.sequences.length < 2;
+  }
+  async function seqDo(body, then) {
+    try {
+      const data = await seqCall(body);
+      const got = await SF.api('/api/editor');
+      edit(() => { line = upgrade(got.draft || EMPTY()); sel = null; extra.clear(); }); fit(); now = 0; showingResult = false; draw(); seek(0);
+      await drawSeq(data); if (then) SF.toast(then);
+    } catch (e) { SF.toast(e.message); }
+  }
+  $('#eSeqTabs').addEventListener('click', e => { const id = e.target.dataset.seq; if (id && e.target.getAttribute('aria-selected') !== 'true') seqDo({ do: 'switch', id }); });
+  $('#eSeqNew').addEventListener('click', () => seqDo({ do: 'new', name: '' }, 'New empty sequence. Add a video, or paste a copied range.'));
+  $('#eSeqRename').addEventListener('click', () => { const t = $('#eSeqTabs [aria-selected=true]'); const name = t && prompt('Name for this sequence:', t.textContent); if (name) seqDo({ do: 'rename', id: t.dataset.seq, name }); });
+  $('#eSeqDel').addEventListener('click', () => { const t = $('#eSeqTabs [aria-selected=true]'); if (t && confirm('Delete the sequence "' + t.textContent + '"?')) seqDo({ do: 'delete', id: t.dataset.seq }); });
+  function rangeNow() {
+    if (line.range && line.range.out > line.range.in) return [line.range.in, line.range.out];
+    const o = sel && sel.k === 'v' ? layout()[sel.i] : null;
+    return o ? [o.at, o.at + o.len] : null;
+  }
+  const rangeDo = (kind, msg) => { const r = rangeNow(); if (!r) return SF.toast('Mark a range first (I and O keys) or select a piece.'); seqDo({ do: kind, start: r[0], end: r[1] }, msg); };
+  $('#eRngCopy').addEventListener('click', () => rangeDo('copy', 'Copied. Switch to another sequence and press Paste.'));
+  $('#eRngCut').addEventListener('click', () => rangeDo('cut', 'Cut. Switch to another sequence and press Paste.'));
+  $('#eRngPaste').addEventListener('click', () => seqDo({ do: 'paste', at: line.segments.length && now < mainLength() - 0.05 ? now : null }, 'Pasted.'));
+  $('#eSeqExport').addEventListener('click', async () => {
+    await SF.api('/api/editor', { action: 'save', timeline: line });
+    SF.startTask('/api/seq', { do: 'export_all' }, () => SF.toast('Every sequence is saved as its own short in the Clips tab (project "Edits").'), 'Exporting every sequence');
+  });
+
   $('#ePlay').addEventListener('click', () => play());
   $('#eFull').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else $('#eStage').requestFullscreen().catch(() => {}); });
   $('#eUndo').addEventListener('click', () => step(undo, redo));
@@ -801,7 +886,7 @@
   function upgrade(draft) {
     const out = { ...EMPTY(), ...draft };
     out.segments = (out.segments || []).map(s => ({ ...SEG, keyframes: [], ...s }));
-    for (const k of ['overlays', 'texts', 'audio']) out[k] = out[k] || [];
+    for (const k of ['overlays', 'texts', 'audio', 'outputs']) out[k] = out[k] || [];
     return out;
   }
   async function open() {
@@ -813,7 +898,7 @@
       choices = got; drawLib();
       if (got.draft && got.draft.segments && !line.segments.length) { line = upgrade(got.draft); fit(); }
     }
-    draw(); seek(now);
+    draw(); seek(now); drawSeq();
     try {
       const { videos } = await SF.api('/api/videos');
       knownVideos = videos; drawLib();
