@@ -52,15 +52,33 @@ def export(out_dir, timeline: dict, title: str = "", log=print, preview: bool = 
     number = 1
     while (project / "clips" / f"edit_{number:03d}.mp4").exists():
         number += 1
-    name = f"edit_{number:03d}.mp4"
-    seconds = editor.render(timeline, project / "clips" / name, log=log)
+    plan = editor.clean(timeline)
     title = str(title or "").strip()[:90] or f"Edit {number}"
-    entries.append({"file": name, "start": 0.0, "end": round(seconds, 2), "title": title,
-                    "hashtags": ["#shorts", "#reels"], "text": "", "made": time.time(),
-                    "score": {"total": 0, "base": 0, "speed": 0, "energy": 0,
-                              "reasons": ["made in the editor"]}})
+    # The main output first, then every extra output (for example a desktop copy next to the mobile one).
+    # Each one is rendered again from the ORIGINAL videos, so the second never loses quality to the first.
+    jobs = [("", None)] + [(f"_{_tag(o)}", o) for o in plan["outputs"]]
+    files, seconds = [], 0.0
+    for suffix, output in jobs:
+        name = f"edit_{number:03d}{suffix}.mp4"
+        if output:
+            log(f"Making the extra output {output['aspect']} at {output['resolution'] or 'original'} ...")
+        seconds = editor.render(timeline, project / "clips" / name, log=log, output=output)
+        label = title if not output else f"{title} ({output['aspect']})"
+        entries.append({"file": name, "start": 0.0, "end": round(seconds, 2), "title": label,
+                        "hashtags": ["#shorts", "#reels"], "text": "", "made": time.time(),
+                        "score": {"total": 0, "base": 0, "speed": 0, "energy": 0,
+                                  "reasons": ["made in the editor"]}})
+        files.append(f"{EDITS}/clips/{name}")
     (project / "shorts.json").write_text(json.dumps(entries, indent=1), encoding="utf-8")
-    return {"file": f"{EDITS}/clips/{name}", "seconds": round(seconds, 2), "project_name": EDITS}
+    return {"file": files[0], "files": files, "seconds": round(seconds, 2), "project_name": EDITS}
+
+
+def _tag(output: dict) -> str:
+    """File-name piece for an extra output: 16x9_1080 (a named shape) or 1280x720 (a typed size)."""
+    shape = str(output["aspect"])
+    if shape in editor.SIZES:
+        return f"{shape.replace(':', 'x')}_{output['resolution'] or 'orig'}"
+    return shape
 
 
 def timeline_words(plan: dict, words_of) -> list:

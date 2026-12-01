@@ -12,6 +12,7 @@
     const path = $('#tSource').value.trim();
     if (!path) return SF.toast('Choose your example video first.');
     source = path; marks = []; renderMarks(); $('#tWork').hidden = false; $('#tMsg').textContent = '';
+    SF.ctx.video = path; delete SF.ctx.start; delete SF.ctx.end; $('#tRangeA').value = $('#tRangeB').value = '';
     video.src = '/api/video?path=' + encodeURIComponent(path) + '&t=' + encodeURIComponent(SF.token);
   }
   video.addEventListener('error', () => {
@@ -95,6 +96,33 @@
   $('#tReset').addEventListener('click', async () => {
     if (!confirm('Forget what was taught (name, area, method)?')) return;
     await SF.api('/api/teach', { action: 'reset' }); $('#tMsg').textContent = ''; status();
+  });
+
+  // ---- time range: typed (1:30, 90, 2m) or taken from the playing position ----
+  const parseT = text => {
+    text = String(text).trim().toLowerCase();
+    if (!text) return null;
+    if (text.includes(':')) return text.split(':').reduce((t, p) => t * 60 + (parseFloat(p) || 0), 0);
+    const m = text.match(/^([\d.]+)\s*(m|min|minutes?)?$/);
+    return m ? parseFloat(m[1]) * (m[2] ? 60 : 1) : null;
+  };
+  function syncRange() {
+    const a = parseT($('#tRangeA').value), b = parseT($('#tRangeB').value);
+    if (a !== null && b !== null && b > a) { SF.ctx.start = a; SF.ctx.end = b; } else { delete SF.ctx.start; delete SF.ctx.end; }
+  }
+  $('#tFrom').addEventListener('click', () => { $('#tRangeA').value = SF.tc(video.currentTime); syncRange(); });
+  $('#tTo').addEventListener('click', () => { $('#tRangeB').value = SF.tc(video.currentTime); syncRange(); });
+  ['#tRangeA', '#tRangeB'].forEach(id => $(id).addEventListener('input', syncRange));
+  $('#tSend').addEventListener('click', async () => {
+    syncRange();
+    if (!source) return SF.toast('Load the video first.');
+    if (SF.ctx.start === undefined) return SF.toast('Set a start and an end first (the end must be after the start).');
+    try {
+      const r = await SF.api('/api/chat', { text: 'send the selected part to the editor', context: SF.context() });
+      (r.ui || []).forEach(u => { if (u.do === 'open') SF.setView(u.screen); });
+      SF.toast(r.reply);
+      if (SF.editorReload) SF.editorReload();
+    } catch (e) { SF.toast(e.message); }
   });
 
   addEventListener('sf:view', async e => {

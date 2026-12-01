@@ -108,11 +108,25 @@ class AppState:
         self.memory = Memory(self.out_dir / "_memory.json")
         self.feedback_file = self.out_dir / "_feedback.jsonl"
         self.ui_keys = []                         # the editor's current keyboard shortcuts (sent by the window)
+        self.context = {}                         # what is on screen: view, video, marked range (sent with each chat)
 
 
 # ---------------------------------------------------------------------------
 # Small helpers
 # ---------------------------------------------------------------------------
+def clean_context(raw) -> dict:
+    """What the window says is on screen. Only plain, bounded values are kept."""
+    raw = raw if isinstance(raw, dict) else {}
+    out = {"view": str(raw.get("view") or "")[:20]}
+    video = clean_path(raw.get("video"))
+    if video and Path(video).suffix.lower() in library.EXTENSIONS:
+        out["video"] = video[:1000]
+    start, end = _num(raw.get("start"), -1, -1), _num(raw.get("end"), -1, -1)
+    if start >= 0 and end > start:
+        out["start"], out["end"] = start, end
+    return out
+
+
 def clean_path(text) -> str:
     """Remove spaces and the quotes Windows adds when you use 'Copy as path'."""
     return str(text or "").strip().strip('"').strip("'").strip()
@@ -875,6 +889,7 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             if not state.chat_lock.acquire(blocking=False):
                 return self._fail(409, "The assistant is still answering the last message.")
             try:
+                state.context = clean_context(payload.get("context"))
                 history = load_chat(state)
                 toolbox = ToolBox(state, remote=lan)
                 intent = router.parse(text)

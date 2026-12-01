@@ -314,9 +314,9 @@ def set_format(tl: dict, aspect=None, resolution=None, fps=None, fit=None) -> di
     """Shape (9:16 ...), size (720, 1080, 1440, 2160), frame rate and how the picture fits."""
     tl = _copy(tl)
     if aspect is not None:
-        if aspect not in editor.SIZES:
-            raise ValueError("Unknown shape. Choose from: " + ", ".join(editor.SIZES))
-        tl["aspect"] = aspect
+        if aspect not in editor.SIZES and not editor.parse_custom(aspect):
+            raise ValueError("Unknown shape. Choose from: " + ", ".join(editor.SIZES) + " or type a size like 1280x720.")
+        tl["aspect"] = aspect if aspect in editor.SIZES else "%dx%d" % editor.parse_custom(aspect)
     if resolution is not None:
         if int(resolution) not in editor.RESOLUTIONS:
             raise ValueError("Unknown size. Choose from: " + ", ".join(map(str, editor.RESOLUTIONS)))

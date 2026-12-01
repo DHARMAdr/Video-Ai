@@ -72,7 +72,7 @@ def track(timeline: dict, number: int, log=print) -> dict:
             or seg["keyframes"]:
         raise ValueError("Tracking needs a plain piece: no reverse, still, curve speed, "
                          "rotate, mirror or zoom keyframes.")
-    width, height = editor.SIZES[plan["aspect"]]
+    width, height = editor.canvas_size(plan)
     info = ingest.probe(Path(seg["source"]))
     to_source, to_canvas, k = mapping(width, height, info["width"], info["height"], seg,
                                       plan["fit"])

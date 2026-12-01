@@ -309,6 +309,19 @@
   .urlbox { font: 12.5px Consolas, monospace; word-break: break-all; background: var(--field); border: 1px solid var(--rule); border-radius: 4px; padding: 8px; }
   .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 24px; z-index: 30; background: var(--ink); color: var(--panel);
            padding: 10px 16px; border-radius: 6px; display: flex; gap: 12px; align-items: center; max-width: calc(100vw - 24px); }
+  body.hasdock .toast { bottom: 92px; }                        /* never cover the command bar */
+  .toast { transition: opacity .6s; }
+  .toast.fading, .dock .reply.fading { opacity: 0; pointer-events: none; }
+  .dock .reply { transition: opacity .8s; }
+  .dock .reply.gray { opacity: .55; filter: grayscale(1); }
+  .dock .hist { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 12px; font-size: 13px;
+                max-height: 38vh; overflow: auto; display: grid; gap: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  #view-ask.collapsed .msgs { display: none; }
+  .dock .hist p { margin: 0; } .dock .hist .u { color: var(--muted, #667); }
+  /* Everything you read can be selected and copied (long-press on touch screens too). */
+  html, body, p, li, span, div, td, th, h1, h2, h3, h4, label, pre, code, .bubble, .toast, button, .tl, .clip {
+    -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  video, canvas, .stage-video, input[type=range], .tl .handle { -webkit-user-select: none; user-select: none; }
   .toast button { height: 30px; background: var(--leader); color: var(--on-leader); border-color: var(--leader); }
 
   /* ---------- phones and small windows ---------- */
@@ -731,6 +744,13 @@
           <h2>2. Show your name (best result)</h2>
           <p class="hint" style="margin:0">Pause where your kill is in the kill feed. Drag a box around your name only. The area box is needed only if your feed is not top-right.</p>
           <div class="wrap"><button type="button" id="tName">Draw my name box</button><button type="button" id="tArea">Draw kill-feed area</button></div>
+          <h2>Time range (optional)</h2>
+          <p class="hint" style="margin:0">Pick a part of this video. Then send it to the editor, or tell Forge "crop the selected part".</p>
+          <div class="wrap">
+            <button type="button" id="tFrom">Start here</button><input id="tRangeA" type="text" size="7" placeholder="0:00" aria-label="Range start">
+            <button type="button" id="tTo">End here</button><input id="tRangeB" type="text" size="7" placeholder="0:00" aria-label="Range end">
+            <button type="button" class="primary" id="tSend">Send range to editor</button>
+          </div>
           <h2>3. Mark your kills</h2>
           <p class="hint" style="margin:0">Go to the moment each kill appears and press the button. Mark 4 or more.</p>
           <div class="wrap"><button type="button" class="primary" id="tMark">Mark a kill here</button><span id="tCount" class="hint" style="margin:0">0 kills marked</span></div>
@@ -757,6 +777,7 @@
     <section class="view" id="view-ask" hidden>
       <div class="chatbar">
         <h1 class="askname">Ask Forge</h1>
+        <button type="button" id="histToggle" class="quiet" aria-pressed="false" title="Hide or show the messages above the text box">Hide history</button>
         <button type="button" id="clearChat" class="quiet">New chat</button>
       </div>
       <div id="setupBanner" class="banner" hidden style="margin:12px 24px 0">
@@ -887,6 +908,7 @@
 </dialog>
 
 <div class="dock" id="dock" hidden>
+  <div class="hist" id="dockHist" hidden aria-label="Earlier messages"></div>
   <div class="reply" id="dockReply" hidden title="Open the full chat"></div>
   <form id="dockForm" autocomplete="off">
     <button type="button" class="mic quiet" id="dockMic" aria-label="Speak a command" title="Speak a command">🎤</button>
@@ -934,7 +956,10 @@
       b.onclick = () => { el.remove(); action(); }; el.appendChild(b);
     }
     document.body.appendChild(el);
-    setTimeout(() => el.remove(), 9000);
+    // Closes itself: fades after 5 s (longer for a message with a button), unless the mouse is on it.
+    let hover = false; el.onmouseenter = () => hover = true; el.onmouseleave = () => hover = false;
+    const gone = () => { if (hover) return setTimeout(gone, 2000); el.classList.add('fading'); setTimeout(() => el.remove(), 700); };
+    setTimeout(gone, actionLabel ? 8000 : 5000);
   }
 
   // ---- screens ------------------------------------------------------------------------------
@@ -1342,7 +1367,7 @@
     wait.className = 'msg ai'; wait.innerHTML = '<div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div>';
     $('#msgs').appendChild(wait); scrollDown();
     try {
-      const r = await api('/api/chat', { text });
+      const r = await api('/api/chat', { text, context: window.SF.context() });
       wait.remove();
       const box = addMsg('assistant', r.reply, { ...r, user: text });
       (r.ui || []).forEach(runUi);
@@ -1397,11 +1422,40 @@
   function dockUpdate() { const on = view !== 'ask'; $('#dock').hidden = !on; document.body.classList.toggle('hasdock', on); }
   addEventListener('sf:view', dockUpdate); dockUpdate();
   $('#dockForm').addEventListener('submit', e => { e.preventDefault(); const t = $('#dockInput').value.trim(); if (t) { $('#dockInput').value = ''; send(t); } });
-  $('#dockReply').addEventListener('click', () => setView('ask'));
+  // The dock shows ONLY the text box. A new reply appears for a few seconds, turns gray, then goes away.
+  // The earlier messages show only while the text box is focused (click it), and hide again when you leave it.
+  let replyTimer = 0, grayTimer = 0;
+  const hideReply = () => { clearTimeout(replyTimer); clearTimeout(grayTimer); const b = $('#dockReply'); b.hidden = true; b.classList.remove('gray', 'fading'); };
+  $('#dockReply').addEventListener('click', () => { hideReply(); setView('ask'); });
   addEventListener('sf:reply', e => {
     if ($('#dock').hidden) return;
-    const box = $('#dockReply'); box.textContent = String(e.detail).replace(/[*_`#]/g, '').slice(0, 400); box.hidden = false;
+    const box = $('#dockReply'); hideReply();
+    box.textContent = String(e.detail).replace(/[*_`#]/g, '').slice(0, 400); box.hidden = false;
+    grayTimer = setTimeout(() => box.classList.add('gray'), 4000);              // read it: it turns gray
+    replyTimer = setTimeout(() => { box.classList.add('fading'); setTimeout(hideReply, 900); }, 7000);
   });
+  addEventListener('sf:view', () => { hideReply(); $('#dockHist').hidden = true; });
+  async function showHist() {
+    const box = $('#dockHist');
+    try {
+      const { messages } = await api('/api/chat');
+      const last = (messages || []).slice(-6);
+      if (!last.length) return;
+      box.innerHTML = last.map(m => `<p class="${m.role === 'user' ? 'u' : ''}"><b>${m.role === 'user' ? 'You' : (info.assistant_name || 'Forge')}:</b> ${esc(String(m.text || '').replace(/[*_`#]/g, '').slice(0, 300))}</p>`).join('');
+      box.hidden = false; box.scrollTop = box.scrollHeight; hideReply();
+    } catch (err) { /* no history is fine */ }
+  }
+  $('#histToggle').addEventListener('click', () => {
+    const off = $('#view-ask').classList.toggle('collapsed');
+    $('#histToggle').textContent = off ? 'Show history' : 'Hide history'; $('#histToggle').setAttribute('aria-pressed', off);
+  });
+  $('#chatInput').addEventListener('focus', () => {                           // clicking the text box brings the history back
+    if ($('#view-ask').classList.contains('collapsed')) $('#histToggle').click();
+  });
+  $('#dockInput').addEventListener('focus', showHist);
+  $('#dockInput').addEventListener('keydown', e => { if (e.key === 'Escape') { $('#dockHist').hidden = true; $('#dockInput').blur(); } });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#dock')) $('#dockHist').hidden = true; });
+  $('#dockForm').addEventListener('submit', () => { $('#dockHist').hidden = true; });
 
   // ---- Activity: live tasks, errors, copyable report ---------------------------------------------------
   const copyText = async text => {
@@ -1624,8 +1678,11 @@
   });
 
   // Shared helpers for the other screens (teach.js, voice.js, editor.js).
+  // SF.ctx is "what is on screen": other screens put the open video and the marked time range here.
+  // It is sent with every chat message, so Forge understands "this video" and "the selected part".
   window.SF = Object.assign(window.SF || {}, { api, esc, tc, toast, setView, startTask, openProject, send: t => send(t), token,
-                info: () => info, project: () => current });
+                info: () => info, project: () => current, ctx: (window.SF && window.SF.ctx) || {},
+                context() { return { view, ...(window.SF.ctx || {}) }; } });
 
   function renderNames() { $$('.askname').forEach(el => el.textContent = 'Ask ' + (info.assistant_name || 'Forge')); }
 

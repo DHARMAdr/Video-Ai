@@ -270,6 +270,7 @@ def parse(text: str):
     from . import router_editor
     editor_intent = router_editor.parse(raw, low)
     if editor_intent:
+        editor_intent["text"] = raw                  # the words, so "this video" can be resolved later
         return editor_intent
 
     # ----- save clips to a folder on the PC / combine everything into one editable video -----
@@ -404,6 +405,9 @@ def _newest_video(toolbox, text: str):
     for v in videos:
         if Path(v["path"]).name.lower() in low:
             return v["path"]
+    on_screen = toolbox.context_video() if hasattr(toolbox, "context_video") else ""
+    if on_screen and not re.search(r"\b(?:from|of|using)\s+(?:the\s+|my\s+)?(?!video\b|this\b|it\b|clip\b|start\b|beginning\b|the\b|minutes?\b|mins?\b|seconds?\b|secs?\b)[a-z]\w*", low):
+        return on_screen                                # "this video", "the video", or no name: the open one
     named = re.search(r"\b(?:from|of|using)\s+(?:the\s+|my\s+)?(.+?)(?:\s+with\b|$)", low)
     if named:
         words = [w for w in re.findall(r"[a-z0-9]+", named.group(1)) if w not in library.FILLER]
@@ -451,7 +455,8 @@ def execute(intent: dict, toolbox, memory):
 
     if kind in ("editor", "editor_add"):
         from . import router_editor
-        reply = router_editor.execute(intent, run, lambda text: _newest_video(toolbox, text))
+        reply = router_editor.execute(intent, run, lambda text: _newest_video(toolbox, text),
+                                      getattr(toolbox, "context", {}))
         # show the editor only when the command changed the timeline (not for settings, shortcuts, Activity ...)
         if (kind == "editor" and str(intent.get("tool", "")).startswith("editor_")) or "Added" in reply:
             actions.append("Opened the editor")

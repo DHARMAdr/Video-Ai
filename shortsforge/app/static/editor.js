@@ -709,7 +709,8 @@
     if (!path) return;
     try {
       const info = await probe(path);
-      edit(() => { line.segments.push({ ...SEG, keyframes: [], source: info.path, start: 0, end: round(Math.min(info.duration, 600)), duration: info.duration }); sel = { k: 'v', i: line.segments.length - 1 }; });
+      SF.ctx.video = info.path;                                    // Forge: "the video" now means this one
+      edit(() => { line.segments.push({ ...SEG, keyframes: [], source: info.path, start: 0, end: round(info.duration), duration: info.duration }); sel = { k: 'v', i: line.segments.length - 1 }; });
       if (line.segments.length === 1) fit();
     } catch (e) { SF.toast(e.message); }
   }

@@ -317,6 +317,9 @@ class ToolBox:
         self.pages = 0                          # web pages opened during this chat turn
         self.sources = []                       # links the search really returned
         self.ui = []                            # things the window should do (open a screen...)
+        # What the person is looking at right now (screen, open video, marked time range).
+        # The window sends it with every message, so "this video" and "from 2 to 6 minutes" make sense.
+        self.context = dict(getattr(state, "context", None) or {})
 
     # ----- tools that work the window and the editor -----
     def t_open_screen(self, screen):
@@ -802,8 +805,23 @@ class ToolBox:
         return {"started": True, "job_id": job.id,
                 "note": "It runs in the background and can take several minutes."}
 
+    def context_video(self) -> str:
+        """The video open on screen (Teach, editor, a project), or '' when there is none."""
+        path = str(self.context.get("video") or "").strip().strip('"')
+        if path and Path(path).is_file() and Path(path).suffix.lower() in library.EXTENSIONS:
+            if not self.remote or library._inside(path, Path(self.state.out_dir).resolve()):
+                return path
+        return ""
+
     def _known(self, source: str) -> bool:
         """Is this a video file the app is allowed to use for this chat?"""
+        # Fast path first: the video on screen, uploads and videos used before are always allowed.
+        # (The slow folder scan below can time out on a big disk and then forget a video you just chose.)
+        if source and source == self.context_video():
+            return True
+        if source and source in set(library.recent(self.state.out_dir)) and (
+                not self.remote or library._inside(source, Path(self.state.out_dir).resolve())):
+            return True
         everything = library.find(self.state.out_dir, extra=self._folders(), remote=self.remote,
                                   limit=library.MAX_FILES)
         return source in {v["path"] for v in everything}

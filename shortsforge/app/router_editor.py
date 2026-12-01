@@ -151,6 +151,11 @@ def parse(raw: str, low: str):
         intent["before"] = _format_args(low)             # "export in 4k at 60 fps": set the format first
         return intent
 
+    # ----- "send the selected part to the editor" (range marked on screen in Teach) -----
+    if re.search(r"\b(?:crop|cut|use|send|take|add|put|move|export|open)\b.*\b(?:this|the|my)\s+(?:selected|marked|chosen|highlighted)?\s*"
+                 r"(?:part|range|selection|section|time ?frame|portion)\b", low) and not span(low):
+        return {"intent": "editor_add", "text": raw, "range": "selected"}
+
     # ----- cut / keep / remove a time range -----
     times = span(low)
     if times and not re.search(r"\b(?:find|search|where|make|create|generate|shorts?)\b", low):
@@ -229,16 +234,37 @@ def summary(data: dict) -> str:
             f"{t['shape']} at {t['size']}p.")
 
 
-def execute(intent: dict, run, find_video):
+def execute(intent: dict, run, find_video, context=None):
     """Run an editor intent. `run(tool, **args)` calls a toolbox tool; find_video(text) -> path or None."""
     if intent["intent"] == "editor_add":
         video = find_video(intent["text"])
         if not video:
             return "I could not find that video. Say its name, or press Browse in the Create tab."
-        start, end = intent.get("range") or (None, None)
+        start, end = (None, None) if intent.get("range") == "selected" else (intent.get("range") or (None, None))
+        if intent.get("range") == "selected":          # "use the selected part": the range marked on screen
+            context = context or {}
+            if "start" not in context:
+                return "No time range is marked. Mark a start and end in Teach (or the editor) first."
+            start, end = context["start"], context["end"]
         data = run("editor_add_video", video=video, start_seconds=start, end_seconds=end)
         return data.get("error") or f"Added it to the editor. {summary(data)}"
     tool, args = intent["tool"], dict(intent["args"])
+    if tool in ("editor_keep_range", "editor_remove_range"):
+        # "crop 2 to 6 minutes of the video" on an EMPTY timeline: put the video on it first.
+        state = run("editor_state")
+        if not (state.get("timeline") or state).get("pieces"):
+            video = find_video(intent.get("text", ""))
+            if not video:
+                return "The editor is empty and I could not tell which video you mean. Open one in Teach or Create first, or say its name."
+            a, b = args.get("from_seconds"), args.get("to_seconds")
+            keep = tool == "editor_keep_range"
+            data = run("editor_add_video", video=video, start_seconds=a if keep else None,
+                       end_seconds=b if keep else None)
+            if "error" in data:
+                return data["error"]
+            if not keep:
+                data = run(tool, **args)
+            return data.get("error") or f"Put the video on the editor and cut it. {summary(data)}"
     if intent.get("before"):
         first = run("editor_set_format", **intent["before"])
         if "error" in first:

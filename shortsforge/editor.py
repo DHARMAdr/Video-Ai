@@ -28,6 +28,7 @@ HOW TO IMPROVE:
     - Put each effect in a small plug-in file so new ones are easy to add.
 """
 
+import re
 import shutil
 import subprocess
 import tempfile
@@ -37,12 +38,16 @@ from . import editor_extras as extras
 from . import editor_layers as layers
 from . import ingest, matting
 
-SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "4:5": (1080, 1350)}
+# (0, 0) means "the same shape as the first video" (see canvas_size). A typed size like "1280x720" is
+# also accepted as a shape (see parse_custom) so you can ask for any size by hand.
+SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "4:5": (1080, 1350),
+         "original": (0, 0)}
 FITS = ("crop", "blur", "bars")
 FPS = 30
 MAX_SEGMENTS, MAX_TEXTS, MAX_SECONDS = 60, 400, 600
 TEXT_ANIMATIONS = ("none", "pop", "fade", "slide up", "slide left")
-RESOLUTIONS = (480, 720, 1080, 1440, 2160)   # picture size: the short side times this / 1080
+RESOLUTIONS = (0, 480, 720, 1080, 1440, 2160)   # short side in pixels; 0 = as big as the original video
+MAX_OUTPUTS = 4                                  # extra outputs made together in one click
 FRAME_RATES = (24, 25, 30, 50, 60)
 
 # name -> ffmpeg filter. The window shows these names in a drop-down.
@@ -86,6 +91,64 @@ def _pick_number(value, allowed, default):
 
 def _choice(value, allowed, default):
     return value if value in allowed else default
+
+
+def parse_custom(text):
+    """'1280x720' (or '1280 x 720', '1280*720') -> (1280, 720) rounded to even numbers, else None."""
+    m = re.fullmatch(r"\s*(\d{2,5})\s*[x×*]\s*(\d{2,5})\s*", str(text or "").lower())
+    if not m:
+        return None
+    w, h = (min(7680, max(128, int(v))) // 2 * 2 for v in m.groups())
+    return w, h
+
+
+def _shape(value, default="9:16"):
+    """A shape name from SIZES, or a typed size 'WxH' (kept in its clean 'WxH' form)."""
+    if value in SIZES:
+        return value
+    custom = parse_custom(value)
+    return f"{custom[0]}x{custom[1]}" if custom else default
+
+
+def clean_output(raw) -> dict:
+    """One extra output: a shape (or typed size) and a size. Used for 'export desktop AND mobile at once'."""
+    raw = raw if isinstance(raw, dict) else {}
+    return {"aspect": _shape(raw.get("aspect")),
+            "resolution": _pick_number(raw.get("resolution"), RESOLUTIONS, 1080)}
+
+
+def canvas_size(plan: dict, preview: bool = False) -> tuple:
+    """(width, height) in pixels of the finished picture. Never below the typed or chosen size.
+
+    - a typed size "WxH" is used exactly;
+    - "original" keeps the shape of the first video; resolution 0 keeps its full size (a 4K video stays 4K);
+    - otherwise the short side is `resolution` pixels (1080 = 1080x1920 for tall, 1920x1080 for wide).
+    """
+    aspect, res = plan["aspect"], plan["resolution"]
+    custom = parse_custom(aspect)
+    if custom and aspect not in SIZES:
+        return (custom[0] // 2 // 2 * 2, custom[1] // 2 // 2 * 2) if preview else custom
+    src_w = src_h = 0
+    if aspect == "original" or res == 0:
+        try:
+            seg = plan["segments"][0]
+            info = ingest.probe(Path(seg["source"]))
+            src_w, src_h = info["width"], info["height"]
+            if seg.get("rotate") in (90, 270):
+                src_w, src_h = src_h, src_w
+        except Exception:                                  # unreadable: fall back to Full HD
+            src_w, src_h = 1920, 1080
+    if aspect == "original":
+        w, h = src_w, src_h
+        short = min(w, h)
+        target = short if res == 0 else res
+    else:
+        w, h = SIZES[aspect]
+        short = min(w, h)
+        target = min(src_w, src_h) if res == 0 else res
+        target = max(2, min(target, 2160))
+    scale = (1 / 2 if preview else 1) * target / max(1, short)
+    return max(2, int(w * scale) // 2 * 2), max(2, int(h * scale) // 2 * 2)
 
 
 def _range(raw):
@@ -176,7 +239,8 @@ def clean(timeline: dict) -> dict:
         music = {"path": str(raw["path"]), "volume": _num(raw.get("volume"), 0.4, 0.0, 2.0),
                  "start": _num(raw.get("start"), 0.0, 0.0, 1e6)}
     transition = timeline.get("transition") or {}
-    return {"aspect": _choice(timeline.get("aspect"), SIZES, "9:16"),
+    return {"aspect": _shape(timeline.get("aspect")),
+            "outputs": [clean_output(o) for o in (timeline.get("outputs") or [])[:MAX_OUTPUTS]],
             "fit": _choice(timeline.get("fit"), FITS, "crop"),
             "segments": segments, "texts": texts, "music": music,
             "overlays": layers.clean_overlays(timeline.get("overlays")),
@@ -405,17 +469,21 @@ def build_text_file(texts: list, width: int, height: int) -> str:
     return head + "\n".join(lines) + "\n"
 
 
-def render(timeline: dict, out_file, log=print, preview: bool = False) -> float:
+def render(timeline: dict, out_file, log=print, preview: bool = False, output=None) -> float:
     """Render the whole timeline to out_file. Returns its length in seconds.
 
-    preview=True makes a small, fast copy to check the look.
+    preview=True makes a small, fast copy to check the look (half size, so you can still judge it).
+    output={"aspect","resolution"} renders the SAME edit in another shape/size (used for "desktop and
+    mobile at once"); it always starts again from the original videos, never from another export.
     """
     plan = clean(timeline)
-    width, height = SIZES[plan["aspect"]]
-    shrink = 1 / 3 if preview else plan["resolution"] / 1080
+    if output:
+        plan.update(clean_output(output))
+    width, height = canvas_size(plan, preview)
+    base_h = SIZES.get(plan["aspect"], (0, 0))[1] or height
+    shrink = height / base_h if base_h else 1                     # text grows and shrinks with the picture
     fps = FPS if preview else plan["fps"]
-    if shrink != 1:
-        width, height = int(width * shrink) // 2 * 2, int(height * shrink) // 2 * 2
+    if abs(shrink - 1) > 0.001:
         for t in plan["texts"]:
             t["size"] *= shrink
     out_file = Path(out_file).resolve()
@@ -482,7 +550,7 @@ def render(timeline: dict, out_file, log=print, preview: bool = False) -> float:
             a, b = plan["range"][0], min(plan["range"][1], total)
             if b - a >= 0.2:
                 cut, total = ["-ss", f"{a:.3f}"], b - a
-        quality = ["-preset", "ultrafast", "-crf", "30"] if preview else ["-preset", "medium", "-crf", "20"]
+        quality = ["-preset", "ultrafast", "-crf", "26"] if preview else ["-preset", "medium", "-crf", "20"]
         _ffmpeg(args + ["-filter_complex", ";".join(graph), "-map", "[vt]", "-map", "[at]",
                         *cut, "-t", f"{total:.3f}", "-c:v", "libx264", *quality, "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out_file)],
