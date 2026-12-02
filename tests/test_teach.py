@@ -89,14 +89,12 @@ class TeachTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def test_1_no_kill_gives_action_moments_not_an_error(self):
-        result = pipeline.run_game(str(self.video), out_root=str(self.tmp / "plain"), count=2,
-                                   log=lambda *_: None)
-        self.assertEqual(result["kills"], [])
-        self.assertTrue(result["shorts"])
-        self.assertIn("ACTION MOMENTS", result["note"])
-        self.assertEqual(result["shorts"][0]["label"], "ACTION MOMENT")
-        self.assertTrue((Path(result["project"]) / "clips" / "short_01.mp4").exists())
+    def test_1_no_kill_never_fills_with_random_shots(self):
+        """v0.16: with no kill and no real fight in the video, no random shots are made. The error tells
+        the person what to do (Teach tab) instead of cutting empty parts."""
+        with self.assertRaises(RuntimeError) as ctx:
+            pipeline.run_game(str(self.video), out_root=str(self.tmp / "plain"), count=2, log=lambda *_: None)
+        self.assertIn("Teach", str(ctx.exception))
 
     def test_2_teaching_the_name_finds_only_my_kills(self):
         teach.save_name(self.out, self.video, MY_KILLS[0] + 1.0, self.name_box)

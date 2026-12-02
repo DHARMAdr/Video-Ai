@@ -70,6 +70,8 @@ class Sequences(unittest.TestCase):
             got = router.parse(text)
             self.assertEqual((got["tool"], got["args"]["action"]), ("editor_sequence", action), text)
         self.assertEqual(router.parse("new sequence called Reel one")["args"]["name"], "Reel one")
+        self.assertEqual(router.parse("cut 0:10 to 0:20 to the clipboard")["args"]["action"], "cut")
+        self.assertEqual(router.parse("cut 2 to 6 seconds")["tool"], "editor_keep_range")   # old meaning kept
 
 
 if __name__ == "__main__":

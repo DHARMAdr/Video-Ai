@@ -138,7 +138,8 @@ def parse(raw: str, low: str):
             return _intent("press_editor_action", action=action)
 
     # ----- several timelines (sequences) -----
-    if re.search(r"\b(?:sequence|sequences|timelines?)\b", low):
+    if re.search(r"\bsequences?\b|\b(?:new|another|separate|second|extra)\s+timeline\b|"
+                 r"\b(?:switch|go|change)\b.*\btimeline\s*\d+\b", low):
         num = re.search(r"\b(?:sequence|timeline)\s*(?:no\.?\s*)?(\d+)\b", low)
         if re.search(r"\b(?:export|render|save)\b.*\b(?:all|every|each)\b", low):
             return _intent("editor_sequence", action="export_all")
@@ -152,7 +153,10 @@ def parse(raw: str, low: str):
         if re.search(r"\b(?:list|show|what)\b", low):
             return _intent("editor_sequence", action="list")
     times = span(low)
-    if times and re.search(r"\b(?:copy|cut)\b", low) and not re.search(r"\b(?:cut|trim)\b.*\b(?:out|off|away)\b|\bcut (?:the )?video\b", low):
+    # "copy 0:10 to 0:20" always means the clipboard. A plain "cut 2 to 6 seconds" keeps its old meaning
+    # (trim the video), so "cut" only goes to the clipboard when it says so.
+    if times and (re.search(r"\bcopy\b", low) or
+                  re.search(r"\bcut\b.*\b(?:clipboard|paste|another sequence|other sequence|new sequence)\b", low)):
         return _intent("editor_sequence", action="cut" if re.search(r"\bcut\b", low) else "copy",
                        start_seconds=times[0], end_seconds=times[1])
     if re.search(r"\bpaste\b", low):
