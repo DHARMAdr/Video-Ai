@@ -857,7 +857,7 @@ class ToolBox:
         return folder
 
     def _busy(self) -> bool:
-        return any(j.status == "running" for j in self.state.jobs.jobs.values())
+        return self.state.jobs.any_running()
 
     def _words_sentences(self, folder: Path):
         from .. import segments

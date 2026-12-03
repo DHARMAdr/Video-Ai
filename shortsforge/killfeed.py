@@ -41,6 +41,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import progress
 from .imgio import draw_hlines, enlarge, write_png
 from .picture import area, locate, picture_of, roi_box  # noqa: F401 (roi_box is used elsewhere)
 
@@ -83,6 +84,11 @@ def scan_frames(video, info: dict, gp: dict, start: float = 0.0, duration=None):
             if len(buf) < frame_bytes:
                 break
             produced += 1
+            if produced % 25 == 0:                   # now and then: honour Cancel / Pause and move the progress bar
+                progress.checkpoint()
+                total_seconds = duration if duration is not None else max(0.0, float(info.get("duration", 0)) - start)
+                if total_seconds:
+                    progress.report(produced / max(1.0, total_seconds * gp["scan_fps"]), "Looking for kills")
             yield np.frombuffer(buf, dtype=np.uint8).reshape(out_h, out_w, 3)
     finally:
         proc.kill()                                  # always stop ffmpeg, even on errors

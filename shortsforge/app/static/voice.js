@@ -9,9 +9,11 @@
   const mics = [$('#mic'), $('#dockMic')], state = $('#micState');
   // the words go to the command bar when it is showing, otherwise to the chat box
   const target = () => ($('#dock').hidden ? $('#chatInput') : $('#dockInput'));
-  const micText = t => mics.forEach(m => { m.textContent = t; m.setAttribute('aria-pressed', t === '■' ? 'true' : 'false'); });
+  // an SVG microphone (square while recording) instead of an emoji, so it looks the same everywhere
+  const micText = t => mics.forEach(m => { m.innerHTML = SF.icons.svg(t === '■' ? 'square' : 'mic'); m.setAttribute('aria-pressed', t === '■' ? 'true' : 'false'); });
   let recorder = null, stream = null, audio = null, timer = 0;
   mics.forEach(m => { m.hidden = false; });
+  micText('🎤');
 
   const say = text => {
     state.textContent = text; state.hidden = !text;

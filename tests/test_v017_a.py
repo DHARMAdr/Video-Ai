@@ -134,5 +134,26 @@ class EditInEditor(Fixture):
         self.assertEqual(len(out["files"]), 2)
 
 
+class Originals(Fixture):
+    def test_first_upload_is_sequence_one_second_upload_is_sequence_two(self):
+        sequences.register_original(self.out, "Game", self.src, 30.0)
+        rows = sequences.listing(self.out)["sequences"]
+        self.assertEqual([r["name"] for r in rows], ["Game"])                   # the empty first tab was filled
+        other = self.tmp / "other.mp4"
+        shutil.copy(self.src, other)
+        sequences.register_original(self.out, "Second game", other, 30.0)
+        sequences.register_original(self.out, "Second game", other, 30.0)       # asking twice adds nothing
+        rows = sequences.listing(self.out)["sequences"]
+        self.assertEqual([r["name"] for r in rows], ["Game", "Second game"])
+        self.assertTrue(rows[0]["active"])                                      # your current tab is not switched
+
+    def test_shot_edit_after_two_uploads_leaves_both_originals(self):
+        sequences.register_original(self.out, "Game", self.src, 30.0)
+        combine.shot_to_sequence(self.proj, self.out, 1)
+        names = [r["name"] for r in sequences.listing(self.out)["sequences"]]
+        self.assertEqual(names[0], "Game")
+        self.assertTrue(names[1].startswith("Shot 1"))
+
+
 if __name__ == "__main__":
     unittest.main()

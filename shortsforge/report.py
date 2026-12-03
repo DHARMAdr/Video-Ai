@@ -73,17 +73,29 @@ class ErrorLog:
 
 
 def activity(state, lines: int = 40) -> dict:
-    """Tasks (newest first) with their log tails, and the errors, for the Activity screen."""
+    """Tasks (newest first) with percent, log tails and "stuck" hints, and the errors, for the Activity screen.
+
+    A running task that has not moved its progress for 3 minutes is flagged "stuck": a long silent video
+    step is normal for big files, but 3 minutes of nothing is worth a look (and a Cancel / try again).
+    Tasks an earlier run left unfinished (app closed, PC off) are listed as "interrupted" with their request,
+    so the window can offer Resume.
+    """
     jobs = []
-    for job in sorted(state.jobs.jobs.values(), key=lambda j: -j.started)[:12]:
+    for job in sorted(state.jobs.jobs.values(), key=lambda j: -j.created)[:12]:
         with job.lock:
             tail = [scrub(x) for x in job.log[-lines:]]
-        jobs.append({"id": job.id, "kind": job.kind, "status": job.status,
-                     "seconds": round(time.time() - job.started if job.status == "running" else 0),
+        brief = job.brief()
+        quiet = time.time() - job.control.updated
+        jobs.append({"id": job.id, "kind": job.kind, "label": job.label, "status": job.status,
+                     "percent": brief["percent"], "stage": brief["stage"], "eta": brief["eta"],
+                     "seconds": round(time.time() - job.started) if job.started and job.status in ("running", "paused") else 0,
+                     "stuck": job.status == "running" and bool(job.started) and quiet > 180,
                      "error": scrub(job.error or ""), "log": tail,
-                     "started": time.strftime("%H:%M:%S", time.localtime(job.started))})
+                     "started": time.strftime("%H:%M:%S", time.localtime(job.started or job.created))})
     running = next((j for j in jobs if j["status"] == "running"), None)
-    return {"jobs": jobs, "errors": state.errors.list()[::-1],
+    old = [{"id": o.get("id"), "kind": o.get("kind"), "percent": o.get("percent"), "request": o.get("request")}
+           for o in state.jobs.old]
+    return {"jobs": jobs, "interrupted": old, "errors": state.errors.list()[::-1],
             "working": bool(running), "working_on": running["kind"] if running else ""}
 
 
@@ -101,7 +113,7 @@ def _ffmpeg_line() -> str:
 def build(state) -> str:
     """The full copyable report."""
     from . import __version__, timeline_ops
-    parts = [f"ShortsForge error report - version {__version__}",
+    parts = [f"ShortsForge error report - version {__version__}  (written so an AI can read it: what happened, where, and the steps)",
              f"Time: {time.strftime('%Y-%m-%d %H:%M:%S')}",
              f"Computer: {platform.platform()} | Python {sys.version.split()[0]} | "
              f"{'packaged app' if getattr(sys, 'frozen', False) else 'from source'}",
@@ -110,6 +122,14 @@ def build(state) -> str:
     parts.append("Settings: " + json.dumps({"assistant": s.get("name"), "provider": s.get("provider"),
                                               "web_search": bool(s.get("web", {}).get("enabled")),
                                               "video_folders": s.get("video_folders", [])}))
+    rows = activity(state, 0)
+    parts.append(f"\n=== Tasks (newest first; interrupted = the app or PC stopped) ===")
+    for j in rows["jobs"][:12]:
+        parts.append(f"- {j['label'] or j['kind']}: {j['status']}"
+                     + (f" {j['percent']}%" if j["percent"] is not None else "") + (f" [{j['stage']}]" if j["stage"] else "")
+                     + (" STUCK?" if j["stuck"] else "") + (f" ERROR: {j['error']}" if j["error"] else ""))
+    for o in rows["interrupted"]:
+        parts.append(f"- {o['kind']}: interrupted at {o['percent']}% (earlier run)")
     errors = state.errors.list()
     parts.append(f"\n=== Recent errors ({len(errors)}) ===")
     for e in errors[-12:]:

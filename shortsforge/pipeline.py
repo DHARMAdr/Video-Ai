@@ -26,7 +26,7 @@ import json
 import re
 from pathlib import Path
 
-from . import (analyze, captions, follow, highlights, ingest, killfeed, llm, metadata, reframe,
+from . import (progress, analyze, captions, follow, highlights, ingest, killfeed, llm, metadata, reframe,
                render, scoring, segments, smart, teach, topics)
 from .config import load_game_profile, load_profile
 from .transcribe import transcribe
@@ -37,6 +37,25 @@ PAD_START, PAD_END = 0.25, 0.40   # small breathing room so words are not clippe
 def _safe_name(text: str) -> str:
     """Make a string safe to use as a folder name."""
     return re.sub(r"[^A-Za-z0-9_-]+", "_", text).strip("_")[:50] or "video"
+
+
+def _project_folder(out_root, video: Path) -> Path:
+    """Folder for this video's project. The same video always gets the same folder (so earlier work is reused);
+    a DIFFERENT video with the same file name gets "name_2", "name_3" ... so two projects never mix."""
+    base = Path(out_root) / _safe_name(video.stem)
+    number = 1
+    while True:
+        folder = base if number == 1 else base.with_name(f"{base.name}_{number}")
+        meta = folder / "project.json"
+        if not folder.exists() or not meta.exists():
+            return folder
+        try:
+            other = Path(json.loads(meta.read_text(encoding="utf-8")).get("video", ""))
+            if other.resolve() == Path(video).resolve():
+                return folder
+        except (OSError, ValueError):
+            return folder
+        number += 1
 
 
 def _open_source(source: str, out_root: str, log):
@@ -50,7 +69,7 @@ def _open_source(source: str, out_root: str, log):
         video = Path(source)
         if not video.exists():
             raise FileNotFoundError(f"Video not found: {video}")
-        project = Path(out_root) / _safe_name(video.stem)
+        project = _project_folder(out_root, video)
     work = project / "work"
     work.mkdir(parents=True, exist_ok=True)
     info = ingest.probe(video)
@@ -233,8 +252,9 @@ def run_game(source: str, game: str = "valorant", out_root: str = "output", coun
         layout = "center"
 
     video, project, work, info = _open_source(source, out_root, log)
-    kills = killfeed.detect(video, info, gp, work, log=log,
-                            debug_dir=(project / "debug") if debug else None)
+    with progress.span(0.0, 0.45, "Looking for kills"):
+        kills = killfeed.detect(video, info, gp, work, log=log,
+                                debug_dir=(project / "debug") if debug else None)
     note, chosen = "", []
     if kills:
         signals = _audio_signals(video, work)
@@ -294,7 +314,10 @@ def run_game(source: str, game: str = "valorant", out_root: str = "output", coun
         if not dry_run:
             log(f"Rendering short {n}/{len(chosen)}: {play['label']} "
                 f"({start:.0f}s-{end:.0f}s, score {play['score']['total']}) ...")
-            _render_short(meta, info, profile, project, entry, start, end, entry["title"])
+            progress.checkpoint()
+            with progress.span(0.5 + 0.5 * (n - 1) / len(chosen), 0.5 + 0.5 * n / len(chosen),
+                               f"Rendering short {n} of {len(chosen)}"):
+                _render_short(meta, info, profile, project, entry, start, end, entry["title"])
         results.append(entry)
     (project / "project.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
 
@@ -461,7 +484,9 @@ def rerender_all(project_dir, output=None, log=print) -> int:
     profile = load_profile()
     for n, entry in enumerate(shorts, start=1):
         log(f"Exporting clip {n} of {len(shorts)} ...")
-        _render_short(meta, info, profile, project, entry, entry["start"], entry["end"], entry["title"])
+        progress.checkpoint()
+        with progress.span((n - 1) / len(shorts), n / len(shorts), f"Shot {n} of {len(shorts)}"):
+            _render_short(meta, info, profile, project, entry, entry["start"], entry["end"], entry["title"])
         (project / "shorts.json").write_text(json.dumps(shorts, indent=1), encoding="utf-8")
     log("Done.")
     return len(shorts)

@@ -18,7 +18,7 @@ import json
 import time
 from pathlib import Path
 
-from .. import editor, ingest
+from .. import editor, ingest, progress
 
 EDITS = "Edits"
 
@@ -58,11 +58,17 @@ def export(out_dir, timeline: dict, title: str = "", log=print, preview: bool = 
     # Each one is rendered again from the ORIGINAL videos, so the second never loses quality to the first.
     jobs = [("", None)] + [(f"_{_tag(o)}", o) for o in plan["outputs"]]
     files, seconds = [], 0.0
-    for suffix, output in jobs:
+    for k, (suffix, output) in enumerate(jobs):
         name = f"edit_{number:03d}{suffix}.mp4"
         if output:
             log(f"Making the extra output {output['aspect']} at {output['resolution'] or 'original'} ...")
-        seconds = editor.render(timeline, project / "clips" / name, log=log, output=output)
+        try:
+            with progress.span(k / len(jobs), (k + 1) / len(jobs),
+                               f"Output {k + 1} of {len(jobs)}" if len(jobs) > 1 else "Exporting"):
+                seconds = editor.render(timeline, project / "clips" / name, log=log, output=output)
+        except progress.Cancelled:                  # never leave half a video behind
+            (project / "clips" / name).unlink(missing_ok=True)
+            raise
         label = title if not output else f"{title} ({output['aspect']})"
         entries.append({"file": name, "start": 0.0, "end": round(seconds, 2), "title": label,
                         "hashtags": ["#shorts", "#reels"], "text": "", "made": time.time(),

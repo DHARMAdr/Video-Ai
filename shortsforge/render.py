@@ -23,6 +23,8 @@ HOW TO IMPROVE:
 import subprocess
 from pathlib import Path
 
+from . import progress
+
 
 # Quality choices (v0.13). crf = how much detail x264 keeps (LOWER = sharper and bigger file).
 QUALITY = {"draft": ("veryfast", 26), "balanced": ("medium", 20), "high": ("slow", 16), "max": ("slow", 13)}
@@ -37,6 +39,7 @@ def render_clip(video: Path, start: float, end: float, out_file: Path,
     out_file.parent.mkdir(parents=True, exist_ok=True)
     video, out_file = Path(video).resolve(), Path(out_file).resolve()
     preset, crf = QUALITY.get(quality, QUALITY["high"])
+    partial = out_file.with_name(out_file.stem + ".part.mp4")
 
     vf = reframe_filter
     cwd = None
@@ -55,6 +58,12 @@ def render_clip(video: Path, start: float, end: float, out_file: Path,
         "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart",               # lets the video start playing before it fully loads
-        str(out_file),
+        str(partial),
     ]
-    subprocess.run(cmd, check=True, cwd=cwd)
+    # Written under a temporary name and moved into place only when ffmpeg finished well: a Cancel, a crash
+    # or a power cut can then never replace a good earlier clip with a half-written one.
+    try:
+        progress.run_ffmpeg(cmd, cwd=cwd, duration=end - start)      # real progress + Cancel + Pause
+        partial.replace(out_file)
+    finally:
+        partial.unlink(missing_ok=True)

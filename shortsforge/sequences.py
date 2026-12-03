@@ -135,6 +135,27 @@ def add_sequence(out_dir, name: str, timeline: dict, activate: bool = True) -> d
     return out
 
 
+def register_original(out_dir, project_name: str, video, duration: float) -> dict:
+    """Make sure the uploaded (original) video of a project sits in its OWN sequence of the editor.
+
+    WHY: you asked that the uploaded video is always in sequence 1, and that a second upload becomes
+         sequence 2 - while shots and combined videos open in NEW sequences without touching these.
+    HOW: if some sequence already uses this video it does nothing; an empty first sequence is filled
+         (the first project becomes sequence 1); otherwise a new, uniquely named sequence is added
+         WITHOUT switching to it (you may be editing something else).
+    """
+    video = str(video)
+    data = _read(out_dir)
+    for item in data["items"]:
+        if any(s.get("source") == video for s in (item["timeline"] or {}).get("segments", [])):
+            return listing(out_dir)
+    if duration < 0.5:
+        return listing(out_dir)
+    timeline = {"aspect": "original", "resolution": 0, "fit": "crop",
+                "segments": [{"source": video, "start": 0.0, "end": round(float(duration), 3)}]}
+    return add_sequence(out_dir, str(project_name).replace("_", " "), timeline, activate=False)
+
+
 def switch(out_dir, ident: str) -> dict:
     data = _read(out_dir)
     target = next((i for i in data["items"] if i["id"] == ident or i["name"].lower() == str(ident).lower()), None)

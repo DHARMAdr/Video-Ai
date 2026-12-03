@@ -92,7 +92,7 @@ class AppState:
         self.out_dir = Path(out_dir).resolve()
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self.token = secrets.token_urlsafe(16)    # secret, new on every start
-        self.jobs = JobManager()
+        self.jobs = JobManager(self.out_dir / "_jobs.json")     # remembers unfinished jobs across restarts
         from ..report import ErrorLog
         self.errors = ErrorLog(self.out_dir / "_errors.log")      # feeds the Activity screen and the error report
         self.jobs.on_error = self.errors.add
@@ -213,7 +213,7 @@ def read_project(state: AppState, name: str) -> dict:
 
 def _busy(state: AppState) -> bool:
     """Is a task (making shorts, exporting ...) still running?"""
-    return any(j.status == "running" for j in list(state.jobs.jobs.values()))
+    return state.jobs.any_running()
 
 
 def _deleted_list(folder: Path) -> list:
@@ -274,6 +274,17 @@ def safe_upload_name(name: str) -> str:
 # ---------------------------------------------------------------------------
 # Jobs (what the buttons start)
 # ---------------------------------------------------------------------------
+def _register_original(state: AppState, result: dict) -> None:
+    """After shots are made: the uploaded video gets its own editor sequence (project 1 -> sequence 1 ...)."""
+    try:
+        from .. import sequences
+        folder = Path(result["project"])
+        meta = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+        sequences.register_original(state.out_dir, folder.name, meta["video"], float(meta.get("duration", 0)))
+    except (OSError, ValueError, KeyError):
+        pass                                          # the shots are made; a missing tab is not worth failing for
+
+
 def _project_name(state: AppState, result: dict) -> str:
     """Folder name of the project, relative to the output folder."""
     return Path(result["project"]).resolve().relative_to(state.out_dir).parts[0]
@@ -326,6 +337,7 @@ def make_start_job(state: AppState, payload: dict, only_inside: Path = None):
                 hook_title=bool(o.get("hook_title", True)),
                 speech_captions=bool(o.get("speech", False)), overrides=overrides,
                 fallback=bool(o.get("fallback", True)), output=output, log=log)
+            _register_original(state, res)
             return {"project_name": _project_name(state, res), "count": len(res["shorts"]),
                     "note": res.get("note", "")}
         return job
@@ -339,6 +351,7 @@ def make_start_job(state: AppState, payload: dict, only_inside: Path = None):
         res = pipeline.run(source, out_root=out_root, count=count, reframe_mode=reframe_mode,
                            with_captions=bool(o.get("captions", True)),
                            hook_title=bool(o.get("hook_title", True)), output=output, log=log)
+        _register_original(state, res)
         return {"project_name": _project_name(state, res), "count": len(res["shorts"])}
     return job
 
@@ -546,6 +559,11 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             if route == "/api/report":
                 from .. import report
                 return self._json({"text": report.build(state)})
+            if route == "/api/cache":
+                from .. import cache
+                return self._json(cache.summary(state.out_dir))
+            if route == "/api/jobs":                       # every job: percent, time left, state (Activity + header chip)
+                return self._json(state.jobs.listing())
             if route == "/api/job":
                 try:
                     return self._json(state.jobs.snapshot((q.get("id") or [""])[0],
@@ -723,6 +741,8 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 return self._voice()
             payload = self._body()
             inside = (state.out_dir) if lan else None   # phone: only files inside the app folder
+            # remembered with the job, so an interrupted job can be started again with "Resume"
+            state.jobs.request.value = {"path": route, "body": payload} if route != "/api/chat" else None
 
             if route == "/api/pick":
                 if not self._local_only():
@@ -821,6 +841,38 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             if route == "/api/strip_editor":             # send that combined video to the editor
                 combine.strip_to_editor(project_dir(state, str(payload.get("project", ""))), state.out_dir)
                 return self._json(sequences.listing(state.out_dir))
+            if route == "/api/cache_clear":              # temporary files only; never clips, exports or originals
+                from .. import cache
+                if _busy(state):
+                    raise ValueError("A task is still running. Clear the cache when it has finished.")
+                project = str(payload.get("project", ""))
+                if project and Path(project).name != project:
+                    raise ValueError("Bad project name.")
+                return self._json(cache.clear(state.out_dir, project))
+            if route == "/api/open_saved":                # "Open folder" after an export (only the save folder or the output folder)
+                if not self._local_only():
+                    return
+                from .. import savepc
+                target = Path(str(payload.get("path", ""))).resolve()
+                target = target if target.is_dir() else target.parent
+                allowed = [savepc.save_folder("").resolve(), state.out_dir]
+                if not any(target == a or a in target.parents for a in allowed):
+                    raise ValueError("That folder is not one of the app's save folders.")
+                _open_in_explorer(target)
+                return self._json({"ok": True})
+            if route in ("/api/job_cancel", "/api/job_pause", "/api/job_resume", "/api/job_dismiss"):
+                job_id = str(payload.get("id", ""))
+                try:
+                    if route == "/api/job_cancel":
+                        return self._json(state.jobs.cancel(job_id))
+                    if route == "/api/job_pause":
+                        return self._json(state.jobs.pause(job_id, True))
+                    if route == "/api/job_resume":
+                        return self._json(state.jobs.pause(job_id, False))
+                    state.jobs.forget_old(job_id)
+                    return self._json({"ok": True})
+                except KeyError as exc:
+                    return self._fail(404, str(exc))
             if route == "/api/clip_editor":              # one shot -> a NEW editor sequence, cut from the original
                 done = combine.shot_to_sequence(project_dir(state, str(payload.get("project", ""))),
                                                 state.out_dir, int(_num(payload.get("number"), 0, 0)))
@@ -967,7 +1019,14 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                     _check_source(path, state.out_dir)
             plan = editor.clean(timeline)                 # fail now with a clear message
             title, small = payload.get("title", ""), action == "preview"
-            job = state.jobs.start("edit", lambda log: edits.export_and_save(
+            kind = "preview" if small else "export"
+            # Clicking Export again while the same kind of render is going must not start a second copy.
+            if any(j.kind == kind and j.status in ("queued", "running", "paused") and j.request
+                   and str(j.request.get("path", "")).startswith("/api/editor")
+                   for j in state.jobs.jobs.values()):
+                raise ValueError("Already rendering. Wait for it to finish, or cancel it first." if not small
+                                 else "The preview is already rendering.")
+            job = state.jobs.start(kind, lambda log: edits.export_and_save(
                 state.out_dir, plan, title, log=log, preview=small))
             return self._json({"job": job.id})
 

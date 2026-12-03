@@ -36,7 +36,7 @@ from pathlib import Path
 
 from . import editor_extras as extras
 from . import editor_layers as layers
-from . import ingest, matting
+from . import ingest, matting, progress
 
 # (0, 0) means "the same shape as the first video" (see canvas_size). A typed size like "1280x720" is
 # also accepted as a shape (see parse_custom) so you can ask for any size by hand.
@@ -377,11 +377,12 @@ def audio_filter(seg: dict) -> str:
     return ",".join(chain)
 
 
-def _ffmpeg(args: list, cwd=None) -> None:
-    done = subprocess.run(["ffmpeg", "-y", "-v", "error", "-nostdin", *args], cwd=cwd,
-                          capture_output=True, text=True)
-    if done.returncode != 0:
-        raise RuntimeError("Video processing failed: " + done.stderr.strip()[-400:])
+def _ffmpeg(args: list, cwd=None, duration=None) -> None:
+    """Run one ffmpeg step. duration (seconds of output) turns on the real progress bar; Cancel and Pause work."""
+    try:
+        progress.run_ffmpeg(["ffmpeg", "-y", "-v", "error", "-nostdin", *args], cwd=cwd, duration=duration)
+    except subprocess.CalledProcessError as err:
+        raise RuntimeError("Video processing failed: " + str(err.stderr or "").strip()[-400:]) from err
 
 
 def _prepare(seg: dict, info: dict, out: Path, fps: int, log) -> tuple:
@@ -444,7 +445,7 @@ def render_segment(seg: dict, out: Path, width: int, height: int, fit: str,
                   f"format=yuv420p[v]")
     _ffmpeg(args + ["-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-t", f"{length:.3f}",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
-                    "-c:a", "aac", "-b:a", "192k", str(out)])
+                    "-c:a", "aac", "-b:a", "192k", str(out)], duration=length)
     return ingest.probe(out)["duration"]
 
 
@@ -508,11 +509,19 @@ def render(timeline: dict, out_file, log=print, preview: bool = False, output=No
     work = Path(tempfile.mkdtemp(prefix="sf_edit_"))
     try:
         parts, lengths = [], []
+        count = len(plan["segments"])
+        total_in = sum(max(0.1, s["end"] - s["start"]) for s in plan["segments"]) or 1.0
+        done_in = 0.0
         for i, seg in enumerate(plan["segments"], start=1):
-            log(f"Preparing piece {i} of {len(plan['segments'])} ...")
+            log(f"Preparing piece {i} of {count} ...")
             parts.append(work / f"part{i:03d}.mp4")
-            lengths.append(render_segment(seg, parts[-1], width, height, plan["fit"], fps, log, plan["bar_color"]))
+            share = max(0.1, seg["end"] - seg["start"]) / total_in      # long pieces take a bigger part of the bar
+            with progress.span(0.6 * done_in / total_in, 0.6 * (done_in / total_in + share),
+                               f"Preparing piece {i} of {count}"):
+                lengths.append(render_segment(seg, parts[-1], width, height, plan["fit"], fps, log, plan["bar_color"]))
+            done_in += max(0.1, seg["end"] - seg["start"])
 
+        progress.report(0.6, "Joining, adding text and music")
         log("Joining, adding text and music ...")
         args, graph = [], []
         for part in parts:
@@ -568,10 +577,11 @@ def render(timeline: dict, out_file, log=print, preview: bool = False, output=No
             if b - a >= 0.2:
                 cut, total = ["-ss", f"{a:.3f}"], b - a
         quality = ["-preset", "ultrafast", "-crf", "26"] if preview else ["-preset", "medium", "-crf", "20"]
-        _ffmpeg(args + ["-filter_complex", ";".join(graph), "-map", "[vt]", "-map", "[at]",
+        with progress.span(0.6, 1.0, "Joining, adding text and music"):
+          _ffmpeg(args + ["-filter_complex", ";".join(graph), "-map", "[vt]", "-map", "[at]",
                         *cut, "-t", f"{total:.3f}", "-c:v", "libx264", *quality, "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out_file)],
-                cwd=work)
+                cwd=work, duration=total)
         return ingest.probe(out_file)["duration"]
     finally:
         shutil.rmtree(work, ignore_errors=True)

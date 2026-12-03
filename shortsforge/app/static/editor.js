@@ -72,6 +72,8 @@
 
   // ---- preview -------------------------------------------------------------------------------
   const activeAt = t => { const all = layout().filter(o => !o.s.disabled); return all.filter(o => t >= o.at - 0.001).pop() || all[0]; };
+  // player extras: speed of the whole preview, volume / mute (applied on top of each clip's own volume)
+  let speed = 1, vol = 1, muted = false;
   function seek(t) {
     now = Math.max(0, Math.min(t, mainLength()));
     if (!showingResult) {
@@ -90,8 +92,8 @@
         video.style.transform = `scale(${(s.mirror ? -1 : 1) * k.zoom}, ${k.zoom}) rotate(${s.rotate}deg)`;
         video.style.objectFit = line.fit === 'crop' ? 'cover' : 'contain';
         video.style.objectPosition = `${50 + 50 * k.pan_x}% ${50 + 50 * k.pan_y}%`;
-        video.playbackRate = Math.min(4, Math.max(0.25, s.curve ? (s.end - s.start) / o.len : s.speed));
-        video.volume = Math.min(1, s.volume);
+        video.playbackRate = Math.min(16, Math.max(0.1, (s.curve ? (s.end - s.start) / o.len : s.speed) * speed));
+        video.volume = Math.min(1, s.volume) * vol; video.muted = muted;
         if (playing && !s.freeze && !s.reverse) video.play().catch(() => {}); else video.pause();
       }
     }
@@ -110,7 +112,7 @@
   }
   function tick(time) {
     if (!playing) return;
-    now += (time - last) / 1000; last = time;
+    now += (time - last) / 1000 * (showingResult ? 1 : speed); last = time;
     if (showingResult) now = video.currentTime;
     const end = showingResult ? (video.duration || 0) : mainLength();
     if (now >= end - 0.01) { now = end; play(false); } else if (!showingResult) seek(now); else drawHead();
@@ -122,7 +124,7 @@
     if (playing) {
       if (now >= mainLength() - 0.05) now = 0;
       last = performance.now(); requestAnimationFrame(tick);
-      if (showingResult) video.play().catch(() => {});
+      if (showingResult) { video.playbackRate = speed; video.volume = vol; video.muted = muted; video.play().catch(() => {}); }
     } else { video.pause(); media.forEach(el => el.pause && el.pause()); }
     if (!showingResult) seek(now);
   }
@@ -142,7 +144,7 @@
         if (o.kind === 'video') {
           const want = o.src_start + now - o.start;
           if (Math.abs(el.currentTime - want) > 0.3) el.currentTime = want;
-          el.muted = !o.volume; if (playing) el.play().catch(() => {}); else el.pause();
+          el.muted = !o.volume || muted; if (playing) el.play().catch(() => {}); else el.pause();
         }
         el.dataset.k = 'o'; el.dataset.i = i; shown.push(el);
       });
@@ -163,7 +165,7 @@
       if (!on) return el.pause();
       const want = a.src_start + now - a.start;
       if (Math.abs(el.currentTime - want) > 0.4) el.currentTime = want;
-      el.volume = Math.min(1, a.volume); el.play().catch(() => {});
+      el.volume = Math.min(1, a.volume) * vol; el.muted = muted; el.play().catch(() => {});
     });
   }
   // drag text and overlays on the picture
@@ -273,7 +275,9 @@
   function drawHead() {
     const head = tracks.querySelector('.playhead');
     if (head) head.style.left = now * pps + 'px';
-    $('#eTime').textContent = SF.tc(now) + ' / ' + SF.tc(showingResult ? video.duration || 0 : mainLength());
+    const total = showingResult ? video.duration || 0 : mainLength();
+    $('#eTime').textContent = SF.tc(now) + ' / ' + SF.tc(total);
+    if (document.activeElement !== $('#eSeek')) $('#eSeek').value = total ? Math.round(1000 * now / total) : 0;
   }
   function snapTo(t, skip) {
     if (!snap) return t;
@@ -531,7 +535,7 @@
     ['Ctrl+C', 'Copy', copy], ['Ctrl+X', 'Cut', () => { copy(); remove(); }], ['Ctrl+V', 'Paste', paste], ['Ctrl+Z', 'Undo', () => step(undo, redo)], ['Ctrl+Shift+Z', 'Redo', () => step(redo, undo)],
     ['Ctrl+Shift+S', 'Extract / restore sound', extractAudio], ['Ctrl+G', 'Group', group], ['Ctrl+Shift+G', 'Ungroup', ungroup], ['Alt+G', 'Make a compound clip', compound], ['Alt+Shift+G', 'Break a compound clip apart', breakApart], ['Ctrl+R', 'Speed box', () => { const el = document.querySelector('[data-f="speed"]'); if (el) el.focus(); }],
     ['Ctrl+.', 'Volume up', () => nudgeVolume(0.1)], ['Ctrl+,', 'Volume down', () => nudgeVolume(-0.1)], ['Alt+K', 'Add keyframe', keyframe], ['N', 'Snapping on / off', () => $('#eSnap').click()],
-    ['Ctrl+=', 'Zoom timeline in', () => zoom(1.4)], ['Ctrl+-', 'Zoom timeline out', () => zoom(1 / 1.4)], ['Shift+Z', 'Fit timeline', fit], ['Ctrl+Shift+F', 'Full screen preview', () => $('#eFull').click()],
+    ['Ctrl+=', 'Zoom timeline in', () => zoom(1.4)], ['Ctrl+-', 'Zoom timeline out', () => zoom(1 / 1.4)], ['Shift+Z', 'Fit timeline', fit], ['Ctrl+Shift+F', 'Full screen preview', () => $('#eFull').click()], ['M', 'Mute / unmute', () => $('#eMute').click()],
     ['Ctrl+I', 'Add video', () => $('#eAdd').click()], ['Ctrl+N', 'New project', () => $('#eNew').click()], ['Ctrl+E', 'Export', () => $('#eExport').click()],
   ];
   const keyName = e => {
@@ -812,7 +816,7 @@
     const loop = () => {
       const c = $('#eStage2'), box = $('#eStage2Box');
       if (box.hidden || !$('#view-editor') || $('#view-editor').hidden) { mirroring = false; return; }
-      if (video.videoWidth) {
+      if (video.videoWidth && $('#eSync').checked) {      // unticked: the second preview keeps its last picture
         const r = +c.dataset.ratio || 1, vw = video.videoWidth, vh = video.videoHeight;
         let sw = vw, sh = vw / r; if (sh > vh) { sh = vh; sw = vh * r; }
         try { c.getContext('2d').drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, c.width, c.height); } catch (e) { /* not ready */ }
@@ -874,6 +878,34 @@
   });
 
   $('#ePlay').addEventListener('click', () => play());
+  // ---- player bar: seek line, jump to a time, speed, volume ----
+  const toTotal = () => showingResult ? video.duration || 0 : mainLength();
+  function goTo(t) { t = Math.max(0, Math.min(t, toTotal())); if (showingResult) { video.currentTime = t; now = t; drawHead(); } else seek(t); }
+  $('#eSeek').addEventListener('input', e => goTo(toTotal() * (+e.target.value) / 1000));
+  function parseTime(text) {                         // "3:00" -> 180, "1:02:30" -> 3750, "95" -> 95, "1m30s" -> 90
+    const s = String(text).trim().toLowerCase();
+    let m = /^(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(s);
+    if (m) return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]);
+    m = /^(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+(?:\.\d+)?)s?)?$/.exec(s);
+    if (m && (m[1] || m[2] || m[3])) return (+(m[1] || 0)) * 3600 + (+(m[2] || 0)) * 60 + (+(m[3] || 0));
+    return NaN;
+  }
+  SF.parseTime = parseTime;
+  $('#eJump').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); e.stopPropagation();
+    const t = parseTime(e.target.value);
+    if (Number.isNaN(t)) return SF.toast('Type a time like 3:00, 1:02:30 or 95.');
+    if (t > toTotal() + 0.01) SF.toast('That is after the end (' + SF.tc(toTotal()) + '). Went to the end.');
+    goTo(t); e.target.value = '';
+  });
+  $('#eSpeed').addEventListener('change', e => { speed = +e.target.value; video.playbackRate = showingResult ? speed : video.playbackRate; if (!showingResult) seek(now); });
+  function paintVolume() {
+    $('#eMute').innerHTML = SF.icons.svg(muted || vol === 0 ? 'volume-x' : 'volume-2'); $('#eMute').setAttribute('aria-pressed', String(muted));
+    video.muted = muted; video.volume = showingResult ? vol : video.volume;
+  }
+  $('#eMute').addEventListener('click', () => { muted = !muted; paintVolume(); if (!showingResult) seek(now); });
+  $('#eVol').addEventListener('input', e => { vol = +e.target.value; if (vol > 0) muted = false; paintVolume(); if (!showingResult) seek(now); });
   $('#eFull').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else $('#eStage').requestFullscreen().catch(() => {}); });
   $('#eUndo').addEventListener('click', () => step(undo, redo));
   $('#eRedo').addEventListener('click', () => step(redo, undo));
@@ -890,16 +922,24 @@
   $('#eKeysHelp').addEventListener('click', () => $('#eHelp').showModal());
   $('#eNew').addEventListener('click', () => { if (confirm('Clear the whole timeline?')) edit(() => { line = EMPTY(); sel = null; extra.clear(); }); });
 
+  // One render per kind at a time. Pressing Export again (button or Ctrl+E) while it is rendering does NOT start a
+  // second copy: the button itself says so. Cancel / Pause are in the progress bar at the top.
+  const rendering = {};
   function render(action) {
+    if (rendering[action]) return SF.toast('Already rendering. Use Cancel in the bar at the top if you want to stop it.');
     if (!line.segments.some(s => !s.disabled)) return SF.toast('Add a video first.');
     play(false); $('#eMsg').textContent = '';
+    const button = $(action === 'preview' ? '#ePreview' : '#eExport'), label = button.textContent;
+    rendering[action] = true; button.textContent = 'Already rendering...'; button.setAttribute('aria-disabled', 'true');
     SF.startTask('/api/editor', { action, timeline: line, title: $('#eTitle').value }, r => {
       showingResult = true; now = 0; video.dataset.path = ''; video.playbackRate = 1; video.volume = 1;
       video.style.cssText = '';
       video.src = '/files/' + r.file.split('/').map(encodeURIComponent).join('/') + '?t=' + encodeURIComponent(SF.token) + '&v=' + Date.now();
       drawLayers();
-      $('#eMsg').textContent = action === 'preview' ? 'This is the real preview (small and fast). Press Export for full quality.' : 'Saved in the Clips tab, project "Edits".';
-    }, action === 'preview' ? 'Making a preview' : 'Exporting your video');
+      $('#eMsg').textContent = action === 'preview' ? 'This is the real preview (small and fast). Press Export for full quality.'
+        : (r.saved_to ? 'Finished. Saved to ' + r.saved_to + ' (also in the Clips tab, project "Edits").' : 'Finished. Saved in the Clips tab, project "Edits".');
+    }, action === 'preview' ? 'Making a preview' : 'Exporting your video',
+    () => { rendering[action] = false; button.textContent = label; button.removeAttribute('aria-disabled'); });
   }
   $('#ePreview').addEventListener('click', () => render('preview'));
   $('#eExport').addEventListener('click', () => render('export'));
