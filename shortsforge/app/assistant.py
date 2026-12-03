@@ -392,7 +392,7 @@ class ToolBox:
             return {"error": "Another task is still running. Try again when it finishes."}
         out = self.state.out_dir
         title = (str(text) or f"{folder.name} edit")[:90]
-        job = self.state.jobs.start("edit", lambda log: edits.export(out, timeline, title, log=log))
+        job = self.state.jobs.start("edit", lambda log: edits.export_and_save(out, timeline, title, log=log))
         self.started_jobs.append(job.id)
         return {"started": True, "job_id": job.id,
                 "note": "The result appears in the project called Edits."}
@@ -700,7 +700,7 @@ class ToolBox:
             for seg in timeline["segments"]:
                 self._file_for_editor(seg["source"])
         out = self.state.out_dir
-        job = self.state.jobs.start("edit", lambda log: edits.export(out, timeline, "Forge edit", log=log))
+        job = self.state.jobs.start("edit", lambda log: edits.export_and_save(out, timeline, "Forge edit", log=log))
         self.started_jobs.append(job.id)
         return {"started": True, "job_id": job.id, "note": "The result appears in the project called Edits."}
 

@@ -381,10 +381,12 @@ def make_rerender_job(state: AppState, payload: dict):
     start, end = _num(payload.get("start"), 0, 0), _num(payload.get("end"), 0, 0)
     title = payload.get("title")
     frame = payload.get("frame") or None       # hand zoom / pan / fit for this clip
+    text_layer = payload.get("text_layer")     # which kill pop-ups / title to keep on the picture
 
     def job(log):
         from .. import pipeline
-        pipeline.rerender(state.out_dir / name, index, start, end, title, frame=frame, log=log)
+        pipeline.rerender(state.out_dir / name, index, start, end, title, frame=frame, log=log,
+                          text_layer=text_layer if isinstance(text_layer, dict) else None)
         return {"project_name": name}
     return job
 
@@ -818,7 +820,11 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 return self._json(run())
             if route == "/api/strip_editor":             # send that combined video to the editor
                 combine.strip_to_editor(project_dir(state, str(payload.get("project", ""))), state.out_dir)
-                return self._json({"ok": True})
+                return self._json(sequences.listing(state.out_dir))
+            if route == "/api/clip_editor":              # one shot -> a NEW editor sequence, cut from the original
+                done = combine.shot_to_sequence(project_dir(state, str(payload.get("project", ""))),
+                                                state.out_dir, int(_num(payload.get("number"), 0, 0)))
+                return self._json(done)
             if route == "/api/clip_delete":              # delete some / all shots (they can be restored)
                 if _busy(state):
                     raise ValueError("Another task is still running. Try again when it finishes.")
@@ -857,6 +863,19 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 return self._chat(payload)
             if route == "/api/posttext":
                 return self._post_texts(payload)
+            if route == "/api/title_regen":              # new numbered titles + descriptions + tags (offline; web words if on)
+                from .. import titlegen, trends, savepc
+                folder = project_dir(state, str(payload.get("project", "")))
+                words = trends.read_cache(state.out_dir)
+                web = state.settings.data.get("web", {})
+                if web.get("enabled") and payload.get("trends"):
+                    from . import websearch
+                    words = trends.refresh(state.out_dir, lambda q: websearch.search(q, web.get("api_key", "")),
+                                           force=True)
+                number = payload.get("number")
+                count = titlegen.regenerate(folder, state.out_dir, None if number in (None, "", "all") else int(number),
+                                            words)
+                return self._json({"changed": count, "trends": words, **read_project(state, folder.name)})
             if route == "/api/memory/clear":
                 state.memory.clear()
                 return self._json({"notes": []})
@@ -948,7 +967,7 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                     _check_source(path, state.out_dir)
             plan = editor.clean(timeline)                 # fail now with a clear message
             title, small = payload.get("title", ""), action == "preview"
-            job = state.jobs.start("edit", lambda log: edits.export(
+            job = state.jobs.start("edit", lambda log: edits.export_and_save(
                 state.out_dir, plan, title, log=log, preview=small))
             return self._json({"job": job.id})
 

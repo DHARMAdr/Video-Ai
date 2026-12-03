@@ -73,6 +73,26 @@ def export(out_dir, timeline: dict, title: str = "", log=print, preview: bool = 
     return {"file": files[0], "files": files, "seconds": round(seconds, 2), "project_name": EDITS}
 
 
+def export_and_save(out_dir, timeline: dict, title: str = "", log=print, preview: bool = False) -> dict:
+    """export() plus the copy into the shared save folder (the same one "Save to PC" uses).
+
+    Previews are not copied. If the copy fails (disk full, folder locked) the export is still
+    good: the error is returned as "save_error" instead of throwing the finished video away.
+    """
+    done = export(out_dir, timeline, title, log=log, preview=preview)
+    if preview:
+        return done
+    try:
+        from .. import savepc
+        saved = savepc.save_export([Path(out_dir) / f for f in done["files"]], EDITS)
+        done.update(saved_to=saved["folder"], saved_files=saved["files"])
+        log(f"Saved to {saved['folder']}")
+    except OSError as err:
+        done["save_error"] = str(err)
+        log(f"Could not copy to the save folder: {err}")
+    return done
+
+
 def _tag(output: dict) -> str:
     """File-name piece for an extra output: 16x9_1080 (a named shape) or 1280x720 (a typed size)."""
     shape = str(output["aspect"])

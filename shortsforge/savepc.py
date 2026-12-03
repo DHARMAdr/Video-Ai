@@ -62,7 +62,8 @@ def save_clips(project_dir: Path, numbers=None) -> dict:
         source = project_dir / "clips" / entries[n - 1]["file"]
         if not source.is_file():
             raise ValueError(f"Clip {n} is missing on disk.")
-        title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(entries[n - 1].get("title", ""))).strip()[:60]
+        shown = (entries[n - 1].get("post") or {}).get("title") or entries[n - 1].get("title", "")
+        title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(shown)).strip()[:70]
         name = f"{n:02d} {title}".strip() + source.suffix
         target = _free_name(folder, name)
         shutil.copy2(source, target)
@@ -79,3 +80,22 @@ def save_file(source, name: str, project_name: str = "") -> dict:
     target = _free_name(folder, re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name))
     shutil.copy2(source, target)
     return {"folder": str(folder), "files": [str(target)], "count": 1}
+
+
+def save_export(files, project_name: str = "Edits") -> dict:
+    """Copy finished EDITOR exports into the same save folder that Clips uses ("Save to PC").
+
+    WHY: you found the Clips tab and the Editor saved into different places. Now every export goes
+         through this one function, so there is exactly one place to look: <Videos>/ShortsForge/<name>.
+    HOW: each file is copied (never overwritten); the result lists where they went.
+    HOW TO IMPROVE: let Settings pick the root folder; zip several outputs together.
+    """
+    folder = save_folder(project_name)
+    saved = []
+    for source in files:
+        source = Path(source)
+        if source.is_file():
+            target = _free_name(folder, source.name)
+            shutil.copy2(source, target)
+            saved.append(str(target))
+    return {"folder": str(folder), "files": saved, "count": len(saved)}

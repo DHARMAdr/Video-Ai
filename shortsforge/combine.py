@@ -116,14 +116,57 @@ def read_strip(project_dir: Path):
 
 
 def strip_to_editor(project_dir: Path, out_dir: Path) -> dict:
-    """Put the strip's timeline in the editor as the current draft (so it can be cropped, given effects ...)."""
-    from .app import edits
+    """Put the strip's timeline in the editor in a NEW sequence (your other sequences stay as they are)."""
+    from . import sequences
     try:
         timeline = json.loads((Path(project_dir) / STRIP / "timeline.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise ValueError("Make the combined video first.")
-    edits.save_draft(out_dir, timeline)
+    sequences.add_sequence(out_dir, f"All shots - {Path(project_dir).name.replace('_', ' ')}", timeline)
     return timeline
+
+
+def shot_timeline(project_dir: Path, number: int):
+    """The timeline for ONE shot, cut from the ORIGINAL video. Returns (timeline, title, note).
+
+    WHY (the bug you found): "Edit in editor" used to add the finished 9:16 file. That file is already
+         cropped, so choosing "original" or 16:9 could only add blurry bars. Cutting from the original
+         video keeps all of the picture, so any shape can be made later without losing quality.
+    FALLBACK: when the original video is gone, the finished file is used and the note says so.
+    """
+    project_dir = Path(project_dir)
+    entries = json.loads((project_dir / "shorts.json").read_text(encoding="utf-8"))
+    if not 1 <= number <= len(entries):
+        raise ValueError(f"There is no shot {number}. This project has {len(entries)}.")
+    entry = entries[number - 1]
+    try:
+        meta = json.loads((project_dir / "project.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    source = Path(str(meta.get("video") or ""))
+    aspect = (meta.get("output") or {}).get("aspect", "9:16")
+    aspect = aspect if aspect in editor.SIZES or editor.parse_custom(aspect) else "9:16"
+    title = str(entry.get("title") or "").strip() or f"Shot {number}"
+    if source.is_file() and float(entry.get("end", 0)) > float(entry.get("start", 0)):
+        seg = {"source": str(source), "start": float(entry["start"]), "end": float(entry["end"])}
+        return ({"aspect": aspect, "fit": "crop", "resolution": 1080, "segments": [seg], "texts": []},
+                title, "")
+    clip = project_dir / "clips" / str(entry.get("file", ""))
+    if not clip.is_file():
+        raise ValueError("Neither the original video nor this shot's file is on this PC.")
+    length = ingest.probe(clip)["duration"]
+    return ({"aspect": aspect, "fit": "crop", "resolution": 1080,
+             "segments": [{"source": str(clip), "start": 0.0, "end": round(length, 3)}], "texts": []},
+            title, "The original video is missing, so the finished shot was used (it keeps its shape).")
+
+
+def shot_to_sequence(project_dir: Path, out_dir: Path, number: int) -> dict:
+    """"Edit in editor" for one shot: a NEW sequence named "Shot N - title" holding that shot."""
+    from . import sequences
+    timeline, title, note = shot_timeline(project_dir, number)
+    result = sequences.add_sequence(out_dir, f"Shot {number} - {title}", timeline)
+    result["note"] = note
+    return result
 
 
 def combine(project_dir: Path, out_dir: Path, order: str = "made", transition: str = "none",

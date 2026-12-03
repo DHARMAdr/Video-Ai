@@ -100,9 +100,16 @@ KILL_NAMES = {1: "KILL", 2: "DOUBLE KILL", 3: "TRIPLE KILL", 4: "QUADRA KILL", 5
 
 
 def kill_events(kill_times: list, clip_start: float, clip_end: float,
-                popup_seconds: float = 1.4, y: int = 780) -> list:
-    """Return ASS 'Dialogue' lines, one popup per kill (numbered inside this clip)."""
-    rel = sorted(t - clip_start for t in kill_times if clip_start <= t <= clip_end)
+                popup_seconds: float = 1.4, y: int = 780, hide=()) -> list:
+    """Return ASS 'Dialogue' lines, one popup per kill (numbered inside this clip).
+
+    hide = numbers (from 1, in time order inside this clip) of kills you removed in the Clips tab, for
+    example a kill that was not yours. They are treated as "not a kill": the others are numbered again,
+    so a real second kill after a removed one reads KILL, not DOUBLE KILL.
+    """
+    hidden = {int(h) for h in (hide or ())}
+    every = sorted(t - clip_start for t in kill_times if clip_start <= t <= clip_end)
+    rel = [t for n, t in enumerate(every, start=1) if n not in hidden]
     length = clip_end - clip_start
     lines = []
     for k, t in enumerate(rel, start=1):

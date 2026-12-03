@@ -286,6 +286,11 @@ def run_game(source: str, game: str = "valorant", out_root: str = "output", coun
                  "kills": play["kills"], "label": play["label"], "score": play["score"],
                  "title": play["label"].title() + ("!" if play["kills"] else ""),
                  "hashtags": highlights.hashtags_for(play, game)}
+        # a numbered, catchy upload title + description + tags that is different for every shot
+        from . import titlegen
+        entry["post"] = titlegen.make_post(entry, titlegen.project_number(out_root, project.name), n,
+                                           project.name, game)
+        entry["hashtags"] = entry["post"]["hashtags"]
         if not dry_run:
             log(f"Rendering short {n}/{len(chosen)}: {play['label']} "
                 f"({start:.0f}s-{end:.0f}s, score {play['score']['total']}) ...")
@@ -330,6 +335,21 @@ def _load_words(meta: dict) -> list:
     return _flat_words(json.loads(Path(words_file).read_text(encoding="utf-8")))
 
 
+def clean_text_layer(raw) -> dict:
+    """The on-screen text choices of one short: which kill pop-ups to drop, and whether to drop all / the title."""
+    raw = raw if isinstance(raw, dict) else {}
+    kills = []
+    for item in raw.get("hide_kills") or []:
+        try:
+            n = int(item)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= n <= 50 and n not in kills:
+            kills.append(n)
+    return {"hide_kills": sorted(kills), "hide_popups": bool(raw.get("hide_popups")),
+            "hide_headline": bool(raw.get("hide_headline"))}
+
+
 def _render_short(meta: dict, info: dict, profile: dict, project: Path, entry: dict,
                   start: float, end: float, title) -> None:
     """Render ONE short for the project (used by run, run_game and rerender)."""
@@ -355,9 +375,13 @@ def _render_short(meta: dict, info: dict, profile: dict, project: Path, entry: d
         vf = reframe.build_game_filter(meta["layout"], w, h, meta.get("facecam"), canvas, zoom, pan,
                                        fit_game, colour)
         entry["enlarge"] = reframe.enlargement("center" if crops else "blur", w, h, canvas, zoom)
-        popups = captions.kill_events(entry["kills"], start, end, meta["popup"]["seconds"],
-                                      meta["popup"]["y"]) if meta["with_popups"] else []
-        headline = title if (meta["hook_title"] and len(entry["kills"]) > 1) else None
+        # The texts are a separate layer (an .ass file) laid over the picture. text_layer lets you drop single
+        # kill pop-ups, the pop-ups as a whole, or the title, and render the SAME shot again without them.
+        layer = clean_text_layer(entry.get("text_layer"))
+        popups = captions.kill_events(entry["kills"], start, end, meta["popup"]["seconds"], meta["popup"]["y"],
+                                      hide=layer["hide_kills"]) \
+            if meta["with_popups"] and not layer["hide_popups"] else []
+        headline = title if (meta["hook_title"] and len(entry["kills"]) > 1 and not layer["hide_headline"]) else None
         ass_text = captions.build_ass(_load_words(meta), start, end, headline,
                                       profile["caption"], extra_events=popups,
                                       play_h=reframe._even(1080 * canvas[1] / canvas[0]))
@@ -387,7 +411,7 @@ def _render_short(meta: dict, info: dict, profile: dict, project: Path, entry: d
 
 
 def rerender(project_dir, index: int, start: float, end: float, title=None, log=print,
-             frame=None) -> dict:
+             frame=None, text_layer=None) -> dict:
     """Export short number `index` again with a new start / end / title. Returns the entry.
 
     frame: this clip's own zoom / pan / fit (see reframe.clean_frame); None keeps what it had.
@@ -410,6 +434,8 @@ def rerender(project_dir, index: int, start: float, end: float, title=None, log=
 
     if frame is not None:
         entry["frame"] = reframe.clean_frame(frame)
+    if text_layer is not None:                        # which on-screen texts to keep (see clean_text_layer)
+        entry["text_layer"] = clean_text_layer(text_layer)
     log(f"Exporting {entry['file']} again ({start:.1f}s to {end:.1f}s) ...")
     _render_short(meta, info, load_profile(), project, entry, start, end, title)
     entry.update({"start": round(start, 2), "end": round(end, 2), "title": title})

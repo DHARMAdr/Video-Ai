@@ -113,8 +113,24 @@ def _shape(value, default="9:16"):
 def clean_output(raw) -> dict:
     """One extra output: a shape (or typed size) and a size. Used for 'export desktop AND mobile at once'."""
     raw = raw if isinstance(raw, dict) else {}
-    return {"aspect": _shape(raw.get("aspect")),
-            "resolution": _pick_number(raw.get("resolution"), RESOLUTIONS, 1080)}
+    out = {"aspect": _shape(raw.get("aspect")),
+           "resolution": _pick_number(raw.get("resolution"), RESOLUTIONS, 1080)}
+    if raw.get("fit") in FITS:                     # an extra output may fit the picture its own way
+        out["fit"] = raw["fit"]
+    if raw.get("bar_color"):
+        out["bar_color"] = _bar_color(raw["bar_color"])
+    return out
+
+
+BAR_COLORS = {"black": "000000", "gray": "808080", "darkgray": "2a2a2a", "white": "ffffff"}
+
+
+def _bar_color(value) -> str:
+    """Colour of the bars of a "whole picture" (full frame) fit: a name (black, gray ...) or 6 hex letters."""
+    text = str(value or "").strip().lstrip("#").lower()
+    if text in BAR_COLORS:
+        return BAR_COLORS[text]
+    return text if len(text) == 6 and all(c in "0123456789abcdef" for c in text) else "000000"
 
 
 def canvas_size(plan: dict, preview: bool = False) -> tuple:
@@ -242,6 +258,7 @@ def clean(timeline: dict) -> dict:
     return {"aspect": _shape(timeline.get("aspect")),
             "outputs": [clean_output(o) for o in (timeline.get("outputs") or [])[:MAX_OUTPUTS]],
             "fit": _choice(timeline.get("fit"), FITS, "crop"),
+            "bar_color": _bar_color(timeline.get("bar_color")),
             "segments": segments, "texts": texts, "music": music,
             "overlays": layers.clean_overlays(timeline.get("overlays")),
             "audio": layers.clean_audio(timeline.get("audio"), AUDIO_TYPES),
@@ -252,7 +269,7 @@ def clean(timeline: dict) -> dict:
                            "seconds": _num(transition.get("seconds"), 0.5, 0.1, 2.0)}}
 
 
-def segment_filter(seg: dict, width: int, height: int, fit: str) -> str:
+def segment_filter(seg: dict, width: int, height: int, fit: str, bar: str = "000000") -> str:
     """The ffmpeg video filter chain for one piece (ends with a stream called [v])."""
     length = (seg["end"] - seg["start"]) / seg["speed"]
     chain = []
@@ -276,7 +293,7 @@ def segment_filter(seg: dict, width: int, height: int, fit: str) -> str:
                  f"force_divisible_by=2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2")
     elif fit == "bars":
         graph = (f"[0:v]{head},scale={width}:{height}:force_original_aspect_ratio=decrease:"
-                 f"force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2")
+                 f"force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x{bar}")
     else:
         graph = (f"[0:v]{head},scale={width}:{height}:force_original_aspect_ratio=increase,"
                  f"crop={width}:{height}")
@@ -393,7 +410,7 @@ def _prepare(seg: dict, info: dict, out: Path, fps: int, log) -> tuple:
 
 
 def render_segment(seg: dict, out: Path, width: int, height: int, fit: str,
-                   fps: int = FPS, log=print) -> float:
+                   fps: int = FPS, log=print, bar: str = "000000") -> float:
     """Render one piece; returns its real length in seconds."""
     info = ingest.probe(Path(seg["source"]))
     end = min(seg["end"], info["duration"])
@@ -412,7 +429,7 @@ def render_segment(seg: dict, out: Path, width: int, height: int, fit: str,
     else:
         length = (end - seg["start"]) / seg["speed"]
         args = ["-ss", f"{seg['start']:.3f}", "-t", f"{end - seg['start']:.3f}", "-i", seg["source"]]
-    graph = segment_filter(seg, width, height, fit)
+    graph = segment_filter(seg, width, height, fit, bar)
     if info["has_audio"] and not seg.get("freeze"):
         graph += f";[0:a]{audio_filter(seg)}[a]"
     else:
@@ -494,7 +511,7 @@ def render(timeline: dict, out_file, log=print, preview: bool = False, output=No
         for i, seg in enumerate(plan["segments"], start=1):
             log(f"Preparing piece {i} of {len(plan['segments'])} ...")
             parts.append(work / f"part{i:03d}.mp4")
-            lengths.append(render_segment(seg, parts[-1], width, height, plan["fit"], fps, log))
+            lengths.append(render_segment(seg, parts[-1], width, height, plan["fit"], fps, log, plan["bar_color"]))
 
         log("Joining, adding text and music ...")
         args, graph = [], []

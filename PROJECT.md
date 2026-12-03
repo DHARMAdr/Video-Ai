@@ -229,6 +229,46 @@ with each feature, screenshots only for screens that changed, one PROJECT.md upd
 6. Shortcut preset default: CapCut (recommended) or current.
 7. Tavily: you handle it (noted). Without a key the built-in search still runs.
 
+## Part 2c. Plan v0.17 (from the user's long note of 2026-12-02)
+
+### A. Root causes found (reproduced on a fake project, not guessed)
+1. **Different save folders.** Clips "Save to PC" copies into `Videos/ShortsForge/<project>`; the editor exports into `<output folder>/Edits/clips` only. Fix: ONE function `savepc.save_export()` that every export uses, and the finished message always shows the path + an "Open folder" button.
+2. **"Edit in editor" on a shot opened the wrong file.** It added the FINISHED 9:16 clip to the current sequence. A finished short is already cropped, so "original / 16:9" could only add blurry bars (this is also the cause of the "original export is just blurry bars" report). Fix: build the timeline from the ORIGINAL video using the shot's start/end and put it in a NEW sequence (sequence 1 is never touched). Fall back to the finished file only when the original is gone, and say so.
+3. **Combined video "does not export" and the shots "disappear".** The old `combine()` joins the finished 9:16 clips and writes the result into the separate project "Edits"; the Clips screen then shows that project, so the 10 shots look gone. The export itself works (reproduced), but opened as "original" it is 9:16 again. Fix: "Combine" always uses the strip inside the same project (cut from the original, shown as its own player under the shots), the shots stay in place, and "Edit in editor" for the strip opens it in a new sequence.
+4. **Preview always 9:16.** The editor stage was sized from the first segment's finished clip. Fix: the stage shape follows the chosen output (original = shape of the source in the timeline).
+5. **Progress hits 100% while rendering goes on.** Progress was counted per step, not per rendered second. Fix: progress = rendered seconds / total seconds from ffmpeg `-progress`, never above 99% until the file is checked.
+
+### B. Items and algorithms (all 23 points of the note)
+| # | Item | How |
+|---|------|-----|
+| 1 | Same save folder | `save_export()`; editor export auto-copies; message shows path |
+| 2 | Edit shot in new sequence | `combine.shot_to_sequence()` + `/api/clip_editor`; sequences keep names "Shot 3 - title" |
+| 3 | Removable kill pop-ups | Kill text is already a separate layer in `shorts.json` (`layers`); Clips shows a checkbox per pop-up; "Apply" re-renders that shot from the original without those texts |
+| 4 | Original resolution in Create | new Picture option "Original (no crop)"; later any shape from the same original |
+| 5 | Titles | `titlegen.py`: number + catchy title + description + tags per shot (offline templates by game/kill type; optional web trend words); regenerate one / all |
+| 6 | Combined video | own player card under the shots, export / editor buttons, never hides shots |
+| 7 | Full frame | fit `full` = whole 16:9 in the middle of 9:16, top/bottom: black / gray / blur / colour; in Create and Clips |
+| 8,12 | Progress UI | header chip with % and time left; click opens details; finished state shows saved path + Open folder; mirrored in Activity |
+| 9 | Original shape really renders from source | follows from 2 and 4 |
+| 10 | Player controls | custom bar: play, seek, time, speed, mute, volume, fullscreen; "sync both previews" box |
+| 11 | Look | tokens from blueprint section 7 (Midnight, Graphite, Light, OLED, High contrast), slimmer scroll bars, Lucide icon names from section 4 |
+| 13 | Outside click closes pop-ups | one document handler for all floating panels |
+| 14 | Export safety | one render at a time per target; button shows "Rendering..."; Cancel and Pause; job state saved in `_jobs/state.json`; on restart an unfinished job is offered "Resume" (re-render from the start of the unfinished file; finished files are kept) |
+| 15 | Panels | dock panels: drag, resize, hide, lock checkbox; layout saved |
+| 16 | Extra timelines | tracks `video_tracks` (Timeline 2..10) in one sequence; copy = deep copy of the pieces, so deleting one never touches the other; Forge commands |
+| 17 | Forge safety | destructive commands (delete shots) need a yes unless "undo" is possible; crop-by-voice never calls delete; works offline for plain commands |
+| 18 | Dock collapse | arrow collapses to a mic-only button, mic keeps working |
+| 19 | Learning + report | exported shots are stored as "approved examples" (`learned.jsonl`) and tune kill thresholds; report download as .txt/.json with the context an AI needs |
+| 20 | Clear cache | removes `_work`, proxies, previews; never `clips`, `Edits`, saved exports |
+| 21 | Concurrency | job queue with 2 workers (render + analysis); second upload = new project and new sequence; unique names from the title generator |
+| 22 | Icon | drawn by code (SVG to PNG/ICO), no Gemini mark; Settings can replace it with your own image |
+
+### C. Order of work
+A bugs (1,2,6,9) -> B shots (3,4,5,7) -> C jobs (8,12,14,20,21) -> D editor (10,13,15,16,18) -> E look, icon, learning, report (11,19,22) -> tests, mock browser run, build.
+
+### D. Honest limits for this version
+Real multi-row drag between tracks is built as numbered timelines with copy/move buttons (drag is a later step); Real-ESRGAN and plugins stay pending; resume after power-off restarts the unfinished file, it cannot continue in the middle of one ffmpeg run.
+
 ## Part 3. User guide
 
 ### Install or update

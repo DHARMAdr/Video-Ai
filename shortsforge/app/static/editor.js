@@ -242,13 +242,34 @@
       lane('Sound', 'a', line.audio, a => Math.min(a.end, Math.max(total(), a.start + 1)), a => name(a.path)) +
       '<div class="playhead"></div>';
     $('#eTotal').textContent = line.segments.length ? `${round(mainLength())} s` : 'The timeline is empty. Add a video.';
-    $('#eAspect').value = line.aspect; $('#eFit').value = line.fit; $('#eTrans').value = line.transition.type; $('#eTransSec').value = line.transition.seconds;
+    $('#eAspect').value = line.aspect; $('#eFit').value = line.fit; $('#eBar').value = line.bar_color || 'black'; $('#eBarBox').hidden = line.fit !== 'bars'; $('#eTrans').value = line.transition.type; $('#eTransSec').value = line.transition.seconds;
     $('#eRes').value = line.resolution; $('#eFps').value = line.fps;
     $('#eMusicName').textContent = line.music ? name(line.music.path) : 'No music';
     $('#eMusicVol').value = line.music ? line.music.volume : 0.35;
-    $('#eStage').style.aspectRatio = line.aspect.replace(':', ' / ');
+    stageShape();
     inspector(); drawHead(); drawLayers(); drawOutputs();
   }
+  // The preview frame follows the chosen output shape. Before, only names like "9:16" were understood, so
+  // "original" and typed sizes such as 1280x720 silently kept the tall phone frame.
+  // "original" = the shape of the video in the timeline (read from the loaded video, 16:9 until it is known).
+  function ratioOf(aspect) {
+    const dims = /^(\d+)x(\d+)$/i.exec(aspect), pair = /^(\d+):(\d+)$/.exec(aspect);
+    if (dims) return +dims[1] / +dims[2];
+    if (pair) return +pair[1] / +pair[2];
+    return video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
+  }
+  function stageShape() {
+    const r = Math.max(0.2, Math.min(5, ratioOf(line.aspect)));
+    const st = $('#eStage');
+    st.style.setProperty('--ar', String(r));
+    // a wide picture must not use the tall frame's height; this keeps the frame inside the same box
+    st.dataset.shape = r >= 1 ? 'wide' : 'tall';
+    // preview of "whole picture" fits: show all of the picture with the chosen bar colour (blur is approximated)
+    st.dataset.fit = line.fit;
+    const COL = { black: '#000', darkgray: '#2a2a2a', gray: '#808080', white: '#fff' };
+    st.style.setProperty('--bars', line.fit === 'bars' ? (COL[line.bar_color] || '#000') : '#05080a');
+  }
+  video.addEventListener('loadedmetadata', () => { if (line.aspect === 'original') stageShape(); });
   function drawHead() {
     const head = tracks.querySelector('.playhead');
     if (head) head.style.left = now * pps + 'px';
@@ -761,6 +782,7 @@
   $('#eMusicVol').addEventListener('change', e => { if (line.music) edit(() => { line.music.volume = +e.target.value; }); });
   $('#eAspect').addEventListener('change', e => edit(() => { line.aspect = e.target.value; }));
   $('#eFit').addEventListener('change', e => edit(() => { line.fit = e.target.value; }));
+  $('#eBar').addEventListener('change', e => edit(() => { line.bar_color = e.target.value; }));
   $('#eTrans').addEventListener('change', e => edit(() => { line.transition.type = e.target.value; }));
   $('#eTransSec').addEventListener('change', e => edit(() => { line.transition.seconds = +e.target.value; }));
   $('#eRes').addEventListener('change', e => edit(() => { line.resolution = +e.target.value; }));
@@ -911,7 +933,18 @@
     try {
       const got = await SF.api('/api/editor');
       if (got.draft) { edit(() => { line = upgrade(got.draft); sel = null; extra.clear(); }); fit(); }
-      showingResult = false; draw(); seek(Math.min(now, 0));
+      showingResult = false; draw(); seek(Math.min(now, 0)); drawSeq();
+    } catch (e) { SF.toast(e.message); }
+  };
+  // "Edit in editor" on a shot: the shot is cut from the ORIGINAL video into a NEW sequence, so sequence 1
+  // (your uploaded video) is not touched. What is on screen is saved first because the server parks it.
+  SF.editorShot = async (project, number) => {
+    try {
+      if (choices) await SF.api('/api/editor', { action: 'save', timeline: line });
+      const r = await SF.api('/api/clip_editor', { project, number });
+      choices = null; line = EMPTY(); sel = null; now = 0; showingResult = false;
+      SF.setView('editor'); await open();
+      SF.toast((r.note ? r.note + ' ' : '') + 'Opened in a new sequence: ' + r.added + '. Your other sequences are unchanged.');
     } catch (e) { SF.toast(e.message); }
   };
   SF.editorAdd = async path => { SF.setView('editor'); await open(); await add(path); };

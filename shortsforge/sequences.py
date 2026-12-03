@@ -90,6 +90,51 @@ def new(out_dir, name: str = "") -> dict:
     return listing(out_dir)
 
 
+def _unique(names, base: str) -> str:
+    """A name nobody uses yet: "Shot 3", then "Shot 3 (2)", "Shot 3 (3)" ... (case does not matter)."""
+    taken = {n.lower() for n in names}
+    base = (str(base).strip() or "Sequence")[:34]
+    name, n = base, 2
+    while name.lower() in taken:
+        name, n = f"{base} ({n})", n + 1
+    return name
+
+
+def add_sequence(out_dir, name: str, timeline: dict, activate: bool = True) -> dict:
+    """Put a ready-made timeline into a NEW sequence, leaving every other sequence untouched.
+
+    WHY: "Edit in editor" on a shot, the combined video, or a second upload must never change the
+         timeline you were working on (sequence 1 keeps the original video). Each gets its own tab.
+    HOW: the active draft is parked first; the new sequence gets its own copy of the timeline
+         (deep copy through JSON, so later edits in one never reach another); an empty first
+         sequence is reused instead of leaving an empty tab behind.
+    HOW TO IMPROVE: drag a sequence to reorder the tabs.
+    """
+    data = _read(out_dir)
+    _park_active(out_dir, data)
+    timeline = json.loads(json.dumps(timeline))
+    editor.clean(timeline)                                   # refuse a broken timeline before saving it
+    empty_first = [i for i in data["items"] if not (i["timeline"] or {}).get("segments")]
+    if empty_first and len(data["items"]) == 1:
+        item = empty_first[0]
+        item["name"] = _unique([], name)
+        item["timeline"] = timeline
+    else:
+        if len(data["items"]) >= MAX_SEQUENCES:
+            raise ValueError(f"You can have up to {MAX_SEQUENCES} sequences. Delete one first.")
+        numbers = [int(i["id"][1:]) for i in data["items"] if i["id"][1:].isdigit()]
+        item = {"id": f"s{max(numbers or [0]) + 1}", "name": _unique([i["name"] for i in data["items"]], name),
+                "timeline": timeline}
+        data["items"].append(item)
+    if activate or data["active"] == item["id"]:
+        data["active"] = item["id"]
+        timeline_ops.Draft(out_dir)._save(timeline)
+    _write(out_dir, data)
+    out = listing(out_dir)
+    out["added"] = item["name"]
+    return out
+
+
 def switch(out_dir, ident: str) -> dict:
     data = _read(out_dir)
     target = next((i for i in data["items"] if i["id"] == ident or i["name"].lower() == str(ident).lower()), None)

@@ -100,8 +100,15 @@
   #view-editor .etools button:not(.ico) { padding-left: 10px; padding-right: 10px; }
   .emain { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 340px); gap: 14px; margin: 10px 0; }
   .eside { max-height: max(300px, calc(100vh - 500px)); overflow: auto; }
-  .estage { position: relative; overflow: hidden; background: #000; margin: 0 auto 8px; height: max(220px, calc(100vh - 560px)); max-width: 100%; aspect-ratio: 9 / 16; container-type: size; }
+  .estage { --ar: 0.5625; --box: max(220px, calc(100vh - 560px)); position: relative; overflow: hidden; background: #000; margin: 0 auto 8px; aspect-ratio: var(--ar); height: auto; width: min(100%, calc(var(--box) * var(--ar))); container-type: size; }
+  .textlayer { border: 1px solid var(--rule); border-radius: 8px; padding: 6px 10px; }
+  .textlayer .tlrow { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0; }
+  .postbox { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 10px; align-items: start; border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; }
+  .postbox .code { font-weight: 700; color: var(--leader); }
+  @media (max-width: 860px) { .postbox { grid-template-columns: 1fr; } }
   .estage > video { width: 100%; height: 100%; object-fit: cover; }
+  .estage[data-fit="bars"], .estage[data-fit="blur"] { background: var(--bars, #000); }
+  .estage[data-fit="bars"] > video, .estage[data-fit="blur"] > video { object-fit: contain; }
   #eLayers { position: absolute; inset: 0; pointer-events: none; }
   #fVideo { width: 100%; aspect-ratio: auto; }
   #eLayers > video, #eLayers > img { height: auto; max-height: none; min-height: 0; aspect-ratio: auto; background: none; border: 0; border-radius: 0; }
@@ -126,7 +133,7 @@
   .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #e5484d; pointer-events: none; }
   .mark { position: absolute; top: 0; height: 22px; background: rgba(242,194,48,.35); pointer-events: none; }
   #eHelp td { padding: 2px 10px 2px 0; }
-  @media (max-width: 860px) { .emain { grid-template-columns: 1fr; } .eside { max-height: none; } .estage { height: 44vh; } .tl { max-height: none; } }
+  @media (max-width: 860px) { .emain { grid-template-columns: 1fr; } .eside { max-height: none; } .estage { --box: 44vh; } .tl { max-height: none; } }
   ul.found { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
   ul.found li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid var(--rule); border-radius: 6px; padding: 8px; }
   ul.found img { max-width: 160px; max-height: 90px; border-radius: 4px; }
@@ -557,7 +564,8 @@
               <label class="field"><span>Shape</span>
                 <select id="oAspect"><option value="9:16">Vertical 9:16 (Shorts, Reels, TikTok)</option>
                   <option value="1:1">Square 1:1</option><option value="4:5">Portrait 4:5 (Instagram)</option>
-                  <option value="16:9">Wide 16:9 (YouTube)</option></select></label>
+                  <option value="16:9">Wide 16:9 (YouTube)</option>
+                  <option value="original">Original shape and size (no crop)</option></select></label>
               <label class="field"><span>Sharpness (like 1080p)</span>
                 <select id="oSize"><option value="1080">1080p (Full HD)</option><option value="1440">1440p (2K)</option>
                   <option value="2160">2160p (4K)</option><option value="720">720p (small file)</option>
@@ -565,8 +573,12 @@
               <label class="field"><span>How to fit the picture</span>
                 <select id="oFit"><option value="auto">Automatic (use the setting below)</option>
                   <option value="face">Crop, follow the face</option><option value="center">Crop the middle</option>
-                  <option value="blur">Whole picture on a blurred background</option>
-                  <option value="black">Whole picture on black</option><option value="color">Whole picture on a colour</option></select></label>
+                  <option value="blur">Full frame: whole picture, blurred top and bottom</option>
+                  <option value="black">Full frame: whole picture, solid top and bottom (colour below)</option>
+                  <option value="color">Whole picture on a custom colour</option></select></label>
+              <label class="field" id="oFillBox"><span>Top and bottom colour (solid full frame)</span>
+                <select id="oFill"><option value="black">Black</option><option value="2a2a2a">Dark gray</option>
+                  <option value="808080">Gray</option><option value="ffffff">White</option></select></label>
               <p class="hint" style="margin:0;grid-column:1/-1">Quality note: your upload is never converted; the original file is kept and every short is cut from it. A tall short from a wide video with "face" or "center" uses only about one third of the picture and enlarges it, so it can look softer than the original. That is the crop, not the upload. "Blurred background" keeps the whole picture sharp. 4K and 1080p sources stay as sharp as the size you choose (pick "Native" or 2160p to keep everything).</p>
             </div>
             <div class="times">
@@ -679,7 +691,8 @@
           <details class="stack">
             <summary>Whole video and export</summary>
             <label class="field"><span>Shape</span><select id="eAspect"></select></label>
-            <label class="field"><span>How the picture fits</span><select id="eFit"><option value="crop">Fill and crop</option><option value="blur">Blurred background</option><option value="bars">Black bars</option></select></label>
+            <label class="field"><span>How the picture fits</span><select id="eFit"><option value="crop">Fill and crop</option><option value="blur">Whole picture, blurred background</option><option value="bars">Whole picture, solid bars</option></select></label>
+            <label class="field" id="eBarBox"><span>Top and bottom colour</span><select id="eBar"><option value="black">Black</option><option value="darkgray">Dark gray</option><option value="gray">Gray</option><option value="white">White</option></select></label>
             <fieldset class="outs" id="eOuts"><legend>Also export as (made together in one click)</legend>
               <div class="wrap" id="eOutBoxes"></div>
               <div class="wrap"><input id="eOutCustom" type="text" size="10" placeholder="1280x720" aria-label="Type a size, for example 1280x720"><button type="button" id="eOutAdd">Add this size</button></div>
@@ -1097,7 +1110,10 @@
   // The picture size/shape choices, in the form reframe.clean_output() understands.
   function outputOptions() {
     const size = +$('#oSize').value;
-    return { aspect: $('#oAspect').value, size: size || 'native', fit: $('#oFit').value,
+    // "solid full frame" with a non-black colour is the old "colour" fit plus that colour
+    let fit = $('#oFit').value, color = '000000';
+    if (fit === 'black' && $('#oFill').value !== 'black') { fit = 'color'; color = $('#oFill').value; }
+    return { aspect: $('#oAspect').value, size: size || 'native', fit, color,
              quality: $('#oQuality').value, fps: +$('#oFps').value || null };
   }
   function collectOptions() {
@@ -1266,9 +1282,19 @@
             <label class="field"><span>Fit</span><select class="f-fit">${['', 'face', 'center', 'blur', 'black', 'color'].map(v => `<option value="${v}" ${((s.frame && s.frame.fit) || '') === v ? 'selected' : ''}>${{ '': 'Project default', face: 'Crop, follow face', center: 'Crop middle', blur: 'Blurred background', black: 'On black', color: 'On colour' }[v]}</option>`).join('')}</select></label>
           </div>
           ${s.enlarge > 1.3 ? `<p class="hint warn" style="margin:0">This clip is enlarged ${s.enlarge}x from the original, so it can look soft. Zoom out, or pick a whole-picture fit.</p>` : ''}` : ''}
+          ${editable && (s.kills || []).length ? (() => {
+            const tl = s.text_layer || {}, hid = new Set(tl.hide_kills || []);
+            const sorted = (s.kills || []).filter(k => k >= s.start && k <= s.end).sort((a, b) => a - b);
+            return `<details class="textlayer"><summary><b>Pop-ups and title on the picture</b> <span class="hint">remove one and render the same shot again, without losing quality</span></summary>
+              <div class="tlrow">${sorted.map((k, n) => `<label><input type="checkbox" class="tl-kill" data-n="${n + 1}" ${hid.has(n + 1) ? '' : 'checked'}> Kill ${n + 1} (at ${(k - s.start).toFixed(1)} s)</label>`).join('')}
+              <label><input type="checkbox" class="tl-head" ${tl.hide_headline ? '' : 'checked'}> Title at the top</label></div>
+              <p class="hint" style="margin:0">Untick a kill that was not yours. The other pop-ups are counted again. The text is drawn over your original video, so removing it does not blur anything.</p>
+              <button type="button" class="f-textapply">Render this shot again with these texts</button></details>`; })() : ''}
           <div class="score"><b>${esc(sc.total ?? '')}</b><span class="why">${esc(kills + (why ? 'Why: ' + why + '.' : ''))}</span></div>
-          ${s.post ? `<p class="hint" style="margin:0"><b>${esc(s.post.title)}</b><br>${esc(s.post.description)}</p>` : ''}
-          <p class="tags">${esc((s.hashtags || []).join(' '))}</p>
+          ${s.post ? `<div class="postbox"><div><span class="code">${esc(s.post.code || '')}</span> <b>${esc(s.post.title)}</b><br><span class="hint">${esc(s.post.description)}</span></div>
+            <div class="tags">${esc((s.hashtags || []).join(' '))}</div>
+            <button type="button" class="f-regen quiet" title="Write a new title, description and tags for this shot">Regenerate text</button></div>`
+            : `<p class="tags">${esc((s.hashtags || []).join(' '))}</p>`}
           <div class="actions">
             <button class="primary f-save" type="button" ${editable && !busy ? '' : 'disabled'}>Export again</button>
             ${info.remote ? `<a class="dl" href="${fileUrl(p.name, 'clips', s.file)}" download="${esc(s.file)}"><button type="button">Download</button></a>` : '<button class="f-saveone" type="button" title="Copy this video to Videos\\ShortsForge">Save to PC</button>'}
@@ -1296,6 +1322,15 @@
         ${p.deleted ? `<button id="undelBtn" type="button" class="quiet">Undo delete (${p.deleted})</button>` : ''}
         <button id="delProjBtn" type="button" class="quiet" title="Delete this whole project. Your original video stays.">Delete project</button>
         <button id="backBtn" type="button">All projects</button></div></div>
+      <details class="stack outbox" id="picBox" ${editable ? '' : 'hidden'}>
+        <summary><b>Picture shape of all shots</b> <span class="hint">change it any time; every shot is cut again from your original video, so nothing gets softer</span></summary>
+        <div class="times">
+          <label class="field"><span>Shape</span><select id="cpAspect">${[['9:16', 'Vertical 9:16 (Reels, Shorts)'], ['1:1', 'Square 1:1'], ['4:5', 'Portrait 4:5'], ['16:9', 'Wide 16:9 (YouTube)'], ['original', 'Original shape and size']].map(([v, n]) => `<option value="${v}" ${((p.meta && p.meta.output && p.meta.output.aspect) || '9:16') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label class="field"><span>Fit</span><select id="cpFit"><option value="center">Crop the middle</option><option value="face">Crop, follow the face</option><option value="blur">Full frame, blurred top and bottom</option><option value="black">Full frame, solid top and bottom</option></select></label>
+          <label class="field"><span>Solid colour</span><select id="cpFill"><option value="000000">Black</option><option value="2a2a2a">Dark gray</option><option value="808080">Gray</option><option value="ffffff">White</option></select></label>
+          <button type="button" class="primary" id="cpApply" ${busy ? 'disabled' : ''}>Apply to all shots</button>
+        </div>
+      </details>
       <div class="reel" aria-label="Timeline of the source video">${bars}${ticks}</div>
       <div class="reelscale"><span>0:00</span><span>${tc(dur)}</span></div>
       <p class="legend"><i style="background:var(--leader)"></i>clips ${hasKills ? '<i style="background:var(--kill);margin-left:12px"></i>kills found' : ''}</p>
@@ -1350,11 +1385,17 @@
   $('#results').addEventListener('click', async e => {
     const edit = e.target.closest('.f-edit');
     if (edit) {
-      const s = current.shorts[+edit.closest('.clip').dataset.i];
-      return window.SF.editorAdd(info.out_dir + '/' + current.name + '/clips/' + s.file);
+      return window.SF.editorShot(current.name, +edit.closest('.clip').dataset.i + 1);
     }
     const goBtn = e.target.closest('[data-go]');
     if (goBtn) { const el = $('#clip' + goBtn.dataset.go); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
+    const regen = e.target.closest('.f-regen');
+    if (regen || e.target.id === 'regenAllBtn') {
+      const number = regen ? +regen.closest('.clip').dataset.i + 1 : null;
+      try { current = await api('/api/title_regen', { project: current.name, number, trends: true }); renderResults(current, regen ? number - 1 : undefined); toast(regen ? 'New text for this shot.' : 'New titles for every shot.'); }
+      catch (err) { toast(err.message); }
+      return;
+    }
     if (e.target.id === 'postBtn' && current) {
       const btn = e.target, name = current.name;
       btn.disabled = true; btn.textContent = 'Writing... this can take a while';
@@ -1371,8 +1412,19 @@
       return;
     }
     if (e.target.id === 'combineBtn' && current) {
-      return startTask('/api/combine', { project: current.name, order: 'made', transition: 'fade' },
-        r => { toast(`Joined ${r.count} shorts into one video. It is saved in the "Edits" project and as a draft in the editor.`); openProject(r.project_name); }, 'Joining all shorts');
+      // The combined video now stays INSIDE this project (under the shots), cut from the original video,
+      // so the shots never disappear and it can be edited or exported in any shape.
+      const aspect = (current.meta && current.meta.output && current.meta.output.aspect) || '9:16';
+      return startTask('/api/strip_build', { project: current.name, aspect, size: 1080, keep_captions: false },
+        () => openProject(current.name), 'Joining all shots');
+    }
+    if (e.target.id === 'cpApply' && current) {
+      const base = (current.meta && current.meta.output) || {};
+      let fit = $('#cpFit').value, color = '000000';
+      if (fit === 'black' && $('#cpFill').value !== '000000') { fit = 'color'; color = $('#cpFill').value; }
+      const aspect = $('#cpAspect').value;
+      return startTask('/api/reexport_all', { project: current.name, output: { ...base, aspect, fit, color, size: aspect === 'original' ? 'native' : (base.size || 1080) } },
+        () => openProject(current.name), 'Making every shot again in this shape');
     }
     if (e.target.id === 'reexBtn' && current) {
       return startTask('/api/reexport_all', { project: current.name, output: outputOptions() },
@@ -1385,7 +1437,7 @@
         () => openProject(current.name), 'Joining the shots');
     }
     if (e.target.id === 'stEditor' && current) {
-      try { await api('/api/strip_editor', { project: current.name }); setView('editor'); if (window.SF.editorReload) window.SF.editorReload(); toast('The combined video is in the editor.'); }
+      try { await api('/api/strip_editor', { project: current.name }); if (window.SF.editorReload) { window.SF.editorReload(); } setView('editor'); toast('The combined video is in the editor, in a new sequence.'); }
       catch (err) { toast(err.message); }
       return;
     }
@@ -1433,6 +1485,11 @@
       const frame = zoom ? { zoom: +zoom.value, pan_x: +$('.f-panx', card).value, pan_y: +$('.f-pany', card).value, fit: $('.f-fit', card).value || undefined } : undefined;
       startTask('/api/rerender', { project: current.name, index: i, title: $('.f-title', card).value, frame,
         start: +$('.f-start', card).value, end: +$('.f-end', card).value }, () => openProject(current.name, i), 'Exporting the clip');
+    } else if (e.target.classList.contains('f-textapply')) {
+      const hide = [...card.querySelectorAll('.tl-kill')].filter(c => !c.checked).map(c => +c.dataset.n);
+      const text_layer = { hide_kills: hide, hide_headline: !$('.tl-head', card).checked };
+      startTask('/api/rerender', { project: current.name, index: i, title: $('.f-title', card).value, text_layer,
+        start: +$('.f-start', card).value, end: +$('.f-end', card).value }, () => openProject(current.name, i), 'Rendering the shot without those texts');
     } else if (e.target.classList.contains('f-copy')) {
       const text = (s.hashtags || []).join(' ');
       try { await navigator.clipboard.writeText(text); $('.f-note', card).textContent = 'Hashtags copied.'; }
