@@ -64,7 +64,7 @@ class AppServer(unittest.TestCase):
         except urllib.error.HTTPError as err:
             return err.code, err.headers, err.read()
 
-    def wait_job(self, job_id, timeout=240):
+    def wait_job(self, job_id, timeout=600):   # the Windows build machine is slow (2 CPUs, no GPU)
         end = time.time() + timeout
         while time.time() < end:
             _, _, raw = self.call(f"/api/job?id={job_id}&since=0")
