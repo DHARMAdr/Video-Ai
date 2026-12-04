@@ -39,6 +39,7 @@ jobs:
         continue-on-error: true
         run: |
           $env:PATH = "$PWD\packaging\assets\bin;$env:PATH"
+          $env:SHORTSFORGE_SAVE_DIR = "$env:RUNNER_TEMP\sf_save"   # tests must not write into the real Videos folder
           python -m unittest discover tests -v
 
       - name: Pack the app

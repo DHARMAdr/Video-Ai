@@ -45,7 +45,7 @@ for package in ("faster_whisper", "ctranslate2", "av", "onnxruntime", "tokenizer
     except Exception as error:                      # a missing optional library is not fatal
         print(f"[spec] skipped {package}: {error}")
 
-hiddenimports += ["shortsforge.cli", "shortsforge.pipeline", "shortsforge.calibrate",
+hiddenimports += ["PIL", "PIL.Image", "shortsforge.cli", "shortsforge.pipeline", "shortsforge.calibrate",
                   "shortsforge.learn_profile", "shortsforge.llm"]
 
 a = Analysis(

@@ -157,14 +157,20 @@ def run_ffmpeg(cmd: list, cwd=None, duration=None, check: bool = True) -> subpro
     if duration and full and full[0] == "ffmpeg" and "-progress" not in full:
         full[1:1] = ["-progress", "pipe:1", "-nostats"]
     proc = subprocess.Popen(full, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            stdin=subprocess.DEVNULL)
+                            encoding="utf-8", errors="replace",     # Windows default cp1252 can choke on ffmpeg text and then
+                            stdin=subprocess.DEVNULL)               # the unread pipe fills up and ffmpeg freezes
     control = current()
     if control is not None:
         control.proc = proc
         if control.paused:
             _suspend(proc, True)
     errors = []
-    reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
+    def drain():
+        try:
+            errors.append(proc.stderr.read())
+        except Exception:                                  # noqa: BLE001  (never let this thread die with a full pipe)
+            errors.append("")
+    reader = threading.Thread(target=drain, daemon=True)
     reader.start()                                     # keeps the pipe empty so ffmpeg never blocks
     try:
         for line in proc.stdout:
@@ -183,6 +189,11 @@ def run_ffmpeg(cmd: list, cwd=None, duration=None, check: bool = True) -> subpro
             proc.kill()
             proc.wait()
         reader.join(timeout=2)
+        for pipe in (proc.stdout, proc.stderr):                      # close both pipes (no leaked files)
+            try:
+                pipe.close()
+            except OSError:
+                pass
         if control is not None:
             control.proc = None
     stderr = errors[0] if errors else ""

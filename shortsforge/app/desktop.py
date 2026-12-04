@@ -59,7 +59,7 @@ def _selftest(state, url: str) -> int:
 
     check("version", True, __version__)
     for module, required in (("numpy", True), ("faster_whisper", True), ("yt_dlp", True),
-                             ("cv2", False), ("webview", False)):
+                             ("PIL", True), ("cv2", False), ("webview", False)):
         try:
             __import__(module)
             check(f"import {module}", True, required=required)
