@@ -536,6 +536,10 @@
     ['Ctrl+Shift+S', 'Extract / restore sound', extractAudio], ['Ctrl+G', 'Group', group], ['Ctrl+Shift+G', 'Ungroup', ungroup], ['Alt+G', 'Make a compound clip', compound], ['Alt+Shift+G', 'Break a compound clip apart', breakApart], ['Ctrl+R', 'Speed box', () => { const el = document.querySelector('[data-f="speed"]'); if (el) el.focus(); }],
     ['Ctrl+.', 'Volume up', () => nudgeVolume(0.1)], ['Ctrl+,', 'Volume down', () => nudgeVolume(-0.1)], ['Alt+K', 'Add keyframe', keyframe], ['N', 'Snapping on / off', () => $('#eSnap').click()],
     ['Ctrl+=', 'Zoom timeline in', () => zoom(1.4)], ['Ctrl+-', 'Zoom timeline out', () => zoom(1 / 1.4)], ['Shift+Z', 'Fit timeline', fit], ['Ctrl+Shift+F', 'Full screen preview', () => $('#eFull').click()], ['M', 'Mute / unmute', () => $('#eMute').click()],
+    // v0.17: shortcuts from the NovaCut blueprint that were missing (we kept ours where a key clashes, e.g. M = mute)
+    ['Ctrl+D', 'Duplicate selected', () => $('#eCopy').click()], ['F', 'Freeze frame', () => $('#eFreeze').click()], ['Ctrl+0', 'Fit timeline', fit],
+    ['Ctrl+Shift+A', 'Select nothing', () => choose([])], ['F1', 'Show the shortcuts', () => $('#eKeysHelp').click()],
+    ['Ctrl+Shift+N', 'New timeline in this sequence', () => $('#eTlNew').click()],
     ['Ctrl+I', 'Add video', () => $('#eAdd').click()], ['Ctrl+N', 'New project', () => $('#eNew').click()], ['Ctrl+E', 'Export', () => $('#eExport').click()],
   ];
   const keyName = e => {
@@ -850,6 +854,9 @@
     $('#eSeqTabs').innerHTML = data.sequences.map(r => `<button type="button" role="tab" data-seq="${r.id}" aria-selected="${r.active}" title="${r.pieces} pieces, ${r.seconds} s">${esc(r.name)}</button>`).join('');
     $('#eClip').textContent = data.clipboard ? `Clipboard: ${data.clipboard} piece(s), ${data.clipboard_seconds} s` : '';
     $('#eSeqDel').disabled = data.sequences.length < 2;
+    const tls = data.timelines || [];                          // the extra timelines inside this sequence
+    $('#eTlTabs').innerHTML = tls.map(r => `<button type="button" role="tab" data-tl="${r.index + 1}" aria-selected="${r.active}" title="${r.pieces} pieces, ${r.seconds} s">${esc(r.name)}</button>`).join('');
+    $('#eTlDel').disabled = tls.length < 2;
   }
   async function seqDo(body, then) {
     try {
@@ -863,6 +870,92 @@
   $('#eSeqNew').addEventListener('click', () => seqDo({ do: 'new', name: '' }, 'New empty sequence. Add a video, or paste a copied range.'));
   $('#eSeqRename').addEventListener('click', () => { const t = $('#eSeqTabs [aria-selected=true]'); const name = t && prompt('Name for this sequence:', t.textContent); if (name) seqDo({ do: 'rename', id: t.dataset.seq, name }); });
   $('#eSeqDel').addEventListener('click', () => { const t = $('#eSeqTabs [aria-selected=true]'); if (t && confirm('Delete the sequence "' + t.textContent + '"?')) seqDo({ do: 'delete', id: t.dataset.seq }); });
+  // Timelines inside the same sequence (Timeline 1, 2, 3 ... up to 20). A copy is fully independent.
+  $('#eTlTabs').addEventListener('click', e => { const id = e.target.dataset.tl; if (id && e.target.getAttribute('aria-selected') !== 'true') seqDo({ do: 'tl_switch', id }); });
+  $('#eTlNew').addEventListener('click', () => seqDo({ do: 'tl_new', name: '' }, 'New empty timeline in this sequence.'));
+  $('#eTlCopy').addEventListener('click', () => seqDo({ do: 'tl_new', name: '', copy: true }, 'Copied. Changes to the copy never change the first one.'));
+  $('#eTlRename').addEventListener('click', () => { const b = $('#eTlTabs [aria-selected=true]'); const name = b && prompt('Name for this timeline:', b.textContent); if (name) seqDo({ do: 'tl_rename', id: b.dataset.tl, name }); });
+  $('#eTlDel').addEventListener('click', () => { const b = $('#eTlTabs [aria-selected=true]'); if (b && confirm('Delete the timeline "' + b.textContent + '"?')) seqDo({ do: 'tl_delete', id: b.dataset.tl }); });
+
+  // ---- Movable panels -----------------------------------------------------------------------------
+  // WHY: you asked to drag, resize, close and lock the editor panels.
+  // HOW: each big block gets a small grip (drag, close). Dragging only moves the block with a CSS
+  //      translate, so nothing else in the page breaks. The corner handle is the browser's own resize.
+  //      "Lock panels" hides the grips. The layout is remembered in this browser (localStorage).
+  // HOW TO IMPROVE: snap panels to a grid, or save layouts by name.
+  (function panels() {
+    const KEY = 'sf.panels';
+    const list = [['.eleft', 'Preview'], ['.eside', 'Settings'], ['#eLib', 'Library'], ['.etools', 'Edit tools'],
+                  ['#eTlBar', 'Timelines'], ['#eSeqBar', 'Sequences']];
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { saved = {}; }
+    const store = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* storage may be blocked */ } };
+    const els = [];
+    const apply = (el, name) => {
+      const s = saved[name] || {};
+      el.style.transform = s.x || s.y ? `translate(${s.x || 0}px, ${s.y || 0}px)` : '';
+      el.classList.toggle('moved', !!(s.x || s.y));
+      if (s.w) { el.style.width = s.w + 'px'; } else { el.style.width = ''; }
+      if (s.h) { el.style.height = s.h + 'px'; } else { el.style.height = ''; }
+      el.classList.toggle('sized', !!(s.w || s.h));
+      el.style.resize = $('#ePanelLock').checked ? 'none' : (s.w || s.h ? 'both' : '');
+      el.hidden = !!s.closed;
+    };
+    const fillClosed = () => {
+      $('#ePanelShow').innerHTML = '<option value="">Closed panels...</option>' +
+        list.filter(([, n]) => (saved[n] || {}).closed).map(([, n]) => `<option>${esc(n)}</option>`).join('');
+    };
+    list.forEach(([sel, name]) => {
+      const el = document.querySelector('#view-editor ' + sel); if (!el) return;
+      el.classList.add('dpanel'); els.push([el, name]);
+      const grip = document.createElement('div'); grip.className = 'pgrip';
+      grip.innerHTML = `<span class="drag" title="Drag to move ${name}" aria-label="Move ${name}">\u2630</span>` +
+        `<button type="button" class="quiet sz" title="Make ${name} resizable" aria-label="Resize ${name}">\u2922</button>` +
+        `<button type="button" class="quiet cl" title="Close ${name}" aria-label="Close ${name}">\u2715</button>`;
+      el.prepend(grip);
+      let start = null;
+      grip.querySelector('.drag').addEventListener('pointerdown', e => {
+        if ($('#ePanelLock').checked) return;
+        const s = saved[name] || {}; start = { px: e.clientX, py: e.clientY, x: s.x || 0, y: s.y || 0 };
+        e.target.setPointerCapture(e.pointerId); e.preventDefault();
+      });
+      grip.querySelector('.drag').addEventListener('pointermove', e => {
+        if (!start) return;
+        saved[name] = Object.assign(saved[name] || {}, { x: Math.round(start.x + e.clientX - start.px), y: Math.round(start.y + e.clientY - start.py) });
+        apply(el, name);
+      });
+      const stop = () => { if (start) { start = null; store(); } };
+      grip.querySelector('.drag').addEventListener('pointerup', stop);
+      grip.querySelector('.drag').addEventListener('pointercancel', stop);
+      grip.querySelector('.sz').addEventListener('click', () => {      // turn on the corner resize handle
+        if ($('#ePanelLock').checked) return;
+        const r = el.getBoundingClientRect();
+        saved[name] = Object.assign(saved[name] || {}, { w: Math.round(r.width), h: Math.round(r.height) });
+        store(); apply(el, name); el.style.resize = 'both';
+      });
+      new ResizeObserver(() => {                                        // remember a size the user dragged
+        const s = saved[name]; if (!s || !(s.w || s.h) || $('#ePanelLock').checked) return;
+        const r = el.getBoundingClientRect();
+        if (r.width > 20 && (Math.abs(r.width - s.w) > 2 || Math.abs(r.height - s.h) > 2)) { s.w = Math.round(r.width); s.h = Math.round(r.height); store(); }
+      }).observe(el);
+      grip.querySelector('.cl').addEventListener('click', () => {
+        if ($('#ePanelLock').checked) return;
+        saved[name] = Object.assign(saved[name] || {}, { closed: true }); store(); apply(el, name); fillClosed();
+        SF.toast(name + ' is closed. Use "Closed panels..." at the top to bring it back.');
+      });
+      apply(el, name);
+    });
+    fillClosed();
+    const lock = () => { document.body.classList.toggle('panels-locked', $('#ePanelLock').checked); els.forEach(([el, n]) => apply(el, n)); };
+    try { $('#ePanelLock').checked = localStorage.getItem('sf.panels.lock') === '1'; } catch (e) { /* ignore */ }
+    $('#ePanelLock').addEventListener('change', () => { try { localStorage.setItem('sf.panels.lock', $('#ePanelLock').checked ? '1' : '0'); } catch (e) { /* ignore */ } lock(); });
+    lock();
+    $('#ePanelShow').addEventListener('change', e => {
+      const n = e.target.value; if (!n) return;
+      saved[n] = Object.assign(saved[n] || {}, { closed: false }); store(); els.forEach(([el, nm]) => apply(el, nm)); fillClosed();
+    });
+    $('#ePanelReset').addEventListener('click', () => { saved = {}; store(); els.forEach(([el, n]) => apply(el, n)); fillClosed(); SF.toast('Panels are back in their first places.'); });
+  })();
+
   function rangeNow() {
     if (line.range && line.range.out > line.range.in) return [line.range.in, line.range.out];
     const o = sel && sel.k === 'v' ? layout()[sel.i] : null;

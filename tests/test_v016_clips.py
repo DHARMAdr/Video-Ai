@@ -93,6 +93,9 @@ class Clips(unittest.TestCase):
     def test_delete_all_by_chat(self):
         self.project("DelB")
         reply = self.say("delete all the shots", {"project": "DelB"})
+        self.assertIn("confirm", reply["reply"].lower())          # v0.17: a clear yes is needed first
+        self.assertTrue((self.out / "DelB" / "shorts.json").exists())
+        reply = self.say("yes, delete all the shots", {"project": "DelB"})
         self.assertIn("Deleted all 3", reply["reply"])
 
     def test_delete_project_needs_confirmation(self):

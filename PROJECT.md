@@ -251,14 +251,14 @@ with each feature, screenshots only for screens that changed, one PROJECT.md upd
 | 8,12 | Progress UI | header chip with % and time left; click opens details; finished state shows saved path + Open folder; mirrored in Activity |
 | 9 | Original shape really renders from source | follows from 2 and 4 |
 | 10 | Player controls | custom bar: play, seek, time, speed, mute, volume, fullscreen; "sync both previews" box |
-| 11 | Look | tokens from blueprint section 7 (Midnight, Graphite, Light, OLED, High contrast), slimmer scroll bars, Lucide icon names from section 4 |
+| 11 | Look | BUILT: new looks Midnight, Graphite, OLED, High Contrast; Settings: accent colour, spacing, interface size, big scroll bars; Lucide icons; blueprint shortcuts added where free (Ctrl+D, F, Ctrl+0, Ctrl+Shift+A, F1, Ctrl+Shift+N) |
 | 13 | Outside click closes pop-ups | one document handler for all floating panels |
 | 14 | Export safety | one render at a time per target; button shows "Rendering..."; Cancel and Pause; job state saved in `_jobs/state.json`; on restart an unfinished job is offered "Resume" (re-render from the start of the unfinished file; finished files are kept) |
-| 15 | Panels | dock panels: drag, resize, hide, lock checkbox; layout saved |
-| 16 | Extra timelines | tracks `video_tracks` (Timeline 2..10) in one sequence; copy = deep copy of the pieces, so deleting one never touches the other; Forge commands |
+| 15 | Panels | editor panels (Preview, Settings, Library, Edit tools, Timelines, Sequences) get a grip: drag, resize, close; "Lock panels" checkbox; "Closed panels..." list brings one back; Reset layout; layout saved in the browser |
+| 16 | Extra timelines | BUILT AS tabs: a sequence keeps a `tabs` list (Timeline 1..20), the editor draft is always the active tab (`sequences.timeline_new/switch/rename/delete`); copy = deep copy of the pieces, so deleting one never touches the other; Forge commands |
 | 17 | Forge safety | destructive commands (delete shots) need a yes unless "undo" is possible; crop-by-voice never calls delete; works offline for plain commands |
 | 18 | Dock collapse | arrow collapses to a mic-only button, mic keeps working |
-| 19 | Learning + report | exported shots are stored as "approved examples" (`learned.jsonl`) and tune kill thresholds; report download as .txt/.json with the context an AI needs |
+| 19 | Learning + report | BUILT: saved shots are recorded in `_approved.jsonl` (`approved.py`: length, score, kills, title) and summarised (usual length); it does NOT yet change the scoring automatically; report download as .txt/.json with the context an AI needs |
 | 20 | Clear cache | removes `_work`, proxies, previews; never `clips`, `Edits`, saved exports |
 | 21 | Concurrency | job queue with 2 workers (render + analysis); second upload = new project and new sequence; unique names from the title generator |
 | 22 | Icon | drawn by code (SVG to PNG/ICO), no Gemini mark; Settings can replace it with your own image |
@@ -358,6 +358,15 @@ The editor timeline shows film strips and sound waves.
 - **Curve speed, masks, blend modes, ready-made looks and text styles:** in the settings of the selected item.
 - **Match cut:** moves the cut between this piece and the next to the two most alike moments.
 - **Group / Compound clip:** select several with Ctrl+click first.
+
+### What is new in v0.17 (how to use it)
+- **Header chip** shows the running task, percent and time left. Click it for details, Cancel or Pause. After a restart an unfinished task offers **Resume** (also in Activity).
+- **Clips -> Picture shape of all shots**: crop, original shape or full frame (black / gray / blurred / colour bars) for every shot, from the original video.
+- **Each shot**: Edit in editor opens a NEW sequence; "Text on the video" lets you hide kill pop-ups, kill text or the headline and re-render only that shot; Regenerate titles writes new numbered title, description and hashtags.
+- **Editor**: Timelines row (New timeline, Copy timeline, Rename, Delete); panels have a small grip when you hover (drag, resize, close); **Lock panels** freezes them; F1 shows shortcuts; click outside any pop-up to close it.
+- **Command bar / Ask box**: the arrow at the end collapses them to a round microphone that still works.
+- **Settings**: Look (Midnight, Graphite, OLED, High Contrast and the older ones), accent colour, spacing, interface size, big scroll bars, **App icon** (your own picture), **Storage** (clear temporary files; exported videos are never touched).
+- **Forge** (works offline for these): "new timeline", "copy this timeline", "go to timeline 2", "regenerate titles", "clear cache", "what have you learned". Deleting all shots needs a clear yes.
 
 ### Assistant
 **Setting up the assistant (Settings, bottom-left on PC, gear icon on phone)**
@@ -551,7 +560,14 @@ Newer parts: `topics.py` (topic changes), `follow.py` (moving crop), `find/` (fi
 | `shortsforge_app.py` | NEW v0.3.0: start button of the standalone app |
 | `shortsforge/app/desktop.py` | NEW: opens the window (or browser), self-test |
 | `shortsforge/app/server.py` | NEW: local server behind the buttons (secure, localhost only) |
-| `shortsforge/app/jobs.py` | NEW: background tasks + progress log |
+| `shortsforge/app/jobs.py` | REWRITTEN v0.17: job queue (2 at a time), percent/ETA, Cancel/Pause/Resume, state in `_jobs.json` |
+| `shortsforge/progress.py` | NEW v0.17: progress spans, checkpoints, `run_ffmpeg` with real percent, cancel/pause |
+| `shortsforge/titlegen.py`, `trends.py` | NEW v0.17: numbered titles + description + hashtags; trending words (cached, offline-safe) |
+| `shortsforge/cache.py` | NEW v0.17: list and clear temporary files only |
+| `shortsforge/approved.py` | NEW v0.17: log of saved shots (`_approved.jsonl`) and what it learned |
+| `shortsforge/app/appicon.py` | NEW v0.17: built-in or custom app icon, desktop shortcut |
+| `packaging/make_icon.py`, `icon.svg/png/ico` | NEW v0.17: the app icon drawn by code (no watermark) |
+| `shortsforge/sequences.py` | v0.17: sequences + timeline tabs inside a sequence |
 | `shortsforge/app/static/index.html` | v0.4.0 REWRITTEN: Create / Clips / Ask Forge screens, phone layout, dark mode, settings |
 | `shortsforge/app/assistant.py` | NEW v0.4.0: the AI assistant (Claude API + OpenAI-compatible AIs, tool loop, 9 tools) |
 | `shortsforge/app/settings.py` | NEW v0.4.0: saves which AI to use + API key (key hidden from the page) |
@@ -656,6 +672,8 @@ macOS/Linux: `bash install_mac_linux.sh` (install ffmpeg with brew / apt first).
 ---
 
 ## Part 5. Test status
+
+**v0.17.0:** every test file passes here when run file by file (about 12 minutes in total; the OpenCV 5 face-detector test is deselected, an environment issue). New: `test_v017_a/_b/_jobs/_cache/_server/_safety.py` (48 tests) and `tests/conftest.py` (tests never write into the real Videos folder). A real Chromium run of every new feature (`run3.py`: two projects, shortcuts, panels, timelines, looks, icon, Forge safety) passes with no JavaScript errors. NOT covered: the Windows window and installer, window icon, Windows Pause, a real microphone.
 
 v0.13.0: 10 new tests (tests/test_v013.py) pass; older suites: 150 of 151 pass here; the one error is the OpenCV 5 face-detector file missing in this sandbox (the app pins OpenCV below 5). The 2 size failures it showed were a real bug (fixed: size = short side).
 
@@ -897,6 +915,38 @@ on your PC, send the error text to Claude together with this file.
   NOT done / honest limits: real multi-row video tracks with drag between tracks (overlays still auto-stack in rows;
   the strip and sequences cover the "several shorts from several videos" need), Real-ESRGAN, approved plugins, web
   how-to research; the Windows window and a real microphone are untested by me.
+
+**v0.17.0 (2026-12-04) - the 23-point note.** (1) One save folder: editor exports are copied to the same
+`Videos/ShortsForge/<project>` as Clips "Save to PC", and the done message shows the path, an Open folder button and
+the error count. (2) "Edit in editor" on a shot or the combined video opens a NEW sequence cut from the ORIGINAL video;
+sequence 1 keeps the first upload; a second upload becomes a second project and a new sequence. (3) Kill pop-ups,
+headline and kill text are a separate layer per shot (`text_layer`): hide any and re-render that shot without them; a
+hidden kill is renumbered away. (4,7) "Original shape" and "Full frame" (black / gray / blurred / colour bars) in Create
+and in Clips ("Picture shape of all shots"), changeable later from the original with no quality loss. (5) `titlegen.py`:
+unique numbered titles ("1.07 ..."), catchy title, description and hashtags side by side with Regenerate (one or all);
+`trends.py` adds trending words from the web when web search is on, offline otherwise. (6) Combine keeps the shots and
+makes its own player with export / send to editor. (8,12,14) New job system (`progress.py`, `jobs.py`): header chip with
+percent and time left, never 100% while rendering, details on click, Cancel and Pause, a second export is refused with
+"Already rendering", interrupted jobs are saved in `_jobs.json` and offered for Resume after a restart; Activity mirrors
+errors, stuck jobs and offline problems. Renders write `*.part.mp4` first so a crash never damages a good clip. (9,10)
+Editor preview follows the output shape; full player bar (play, seek, time, jump to a time, speed, mute, volume, full
+screen) and a "sync both previews" box. (11) Four new looks plus appearance options and extra shortcuts. (13) Click
+outside any pop-up closes it. (15) Movable / resizable / closable / lockable editor panels. (16) Timelines 1..20 inside a
+sequence; "copy timeline" is an independent deep copy; Forge commands: new timeline, copy timeline, go to timeline N,
+delete timeline N. (17) Forge safety: the cause of "crop deleted every shot" was `delete_clips` treating an empty list as
+ALL. Now empty means error, deleting all needs `all` + a clear yes, deleting a sequence/timeline needs a name; Forge also
+got tools: regenerate titles, clear cache, shot to editor, what-I-learned, and works offline for these. (18) The command
+bar and the Ask box collapse to a round SVG mic (pulses red while listening) with an arrow to expand; remembered. (19)
+`approved.py` records saved shots; the report is written for an AI to read with copy and download buttons. (20) Settings
+-> Storage: clear temporary files (never exported videos, clips, originals, Edits); the chosen video is shown at the end
+of Create. (22) New app icon drawn by code (`packaging/make_icon.py` -> icon.svg/png/ico, no watermark), used for the
+exe, installer, window and page; Settings -> App icon lets you choose your own picture and make a desktop shortcut with
+it. Tests: `test_v017_a/_b/_jobs/_cache/_server/_safety.py` plus a real Chromium run of every new feature
+(`/tmp/claude-0/ui/run3.py`, two projects, shortcuts).
+NOT done / honest limits: the Windows window, window icon (`WM_SETICON`), Pause (`NtSuspendProcess`) and a real
+microphone are untested by me; the installed .exe icon can only change by rebuilding (Settings changes the window and a
+shortcut); the "approved shots" log does not yet change scoring; panels move with a grip rather than docking to a grid;
+Real-ESRGAN, approved plugins, web how-to research stay pending.
 
 *(Add a new line here every time something changes.)*
 

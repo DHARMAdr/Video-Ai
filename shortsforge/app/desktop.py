@@ -203,6 +203,25 @@ def main(argv=None) -> int:
                     dialog, allow_multiple=False, file_types=(types, "All files (*.*)"))
                 return chosen[0] if chosen else None
             state.pick_file = pick
+
+            def set_window_icon():
+                """Windows only: show the app icon (built-in or your own) on the window and taskbar.
+                Best effort - if anything fails the window simply keeps the default icon."""
+                try:
+                    import ctypes
+                    from . import appicon
+                    ico = appicon.current_png(state.out_dir).with_suffix(".ico")
+                    if sys.platform != "win32" or not ico.is_file():
+                        return
+                    user32 = ctypes.windll.user32
+                    hwnd = user32.FindWindowW(None, "ShortsForge")
+                    big = user32.LoadImageW(None, str(ico), 1, 0, 0, 0x10 | 0x40)   # IMAGE_ICON, LR_LOADFROMFILE|DEFAULTSIZE
+                    if hwnd and big:
+                        user32.SendMessageW(hwnd, 0x80, 1, big)                       # WM_SETICON big
+                        user32.SendMessageW(hwnd, 0x80, 0, big)                       # WM_SETICON small
+                except Exception:                                                   # noqa: BLE001
+                    pass
+            window.events.shown += set_window_icon
         except Exception:                                          # noqa: BLE001
             window = None                                          # fall back to the browser
 

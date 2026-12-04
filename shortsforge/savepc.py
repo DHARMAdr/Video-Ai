@@ -68,6 +68,11 @@ def save_clips(project_dir: Path, numbers=None) -> dict:
         target = _free_name(folder, name)
         shutil.copy2(source, target)
         files.append(str(target))
+    try:                                                     # learn from the shots you keep (optional, never fatal)
+        from . import approved
+        approved.record(project_dir, [entries[n - 1] for n in wanted])
+    except Exception:                                        # noqa: BLE001
+        pass
     return {"folder": str(folder), "files": files, "count": len(files)}
 
 

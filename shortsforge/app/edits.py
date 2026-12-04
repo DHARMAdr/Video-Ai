@@ -220,13 +220,18 @@ def delete_clip(project: Path, number: int) -> dict:
     return entry
 
 
-def delete_clips(project: Path, numbers=None) -> int:
-    """Delete several clips (numbers from 1) or ALL of them (numbers=None). They can be restored one by one.
+def delete_clips(project: Path, numbers=None, all_clips: bool = False) -> int:
+    """Delete several clips (numbers from 1), or ALL of them only when all_clips=True. They can be restored.
+
+    SAFETY: an empty or missing list of numbers used to mean "everything". A voice command about
+    cropping once wiped every shot that way. Now "everything" must be asked for on purpose.
 
     Done from the highest number down so the numbers of the others do not move while we work.
     """
     entries = _read(project / "shorts.json", [])
-    wanted = sorted(set(range(1, len(entries) + 1) if not numbers else
+    if not all_clips and not numbers:
+        raise ValueError("Say which shots to delete (their numbers), or ask for all of them clearly.")
+    wanted = sorted(set(range(1, len(entries) + 1) if all_clips else
                         (int(n) for n in numbers)), reverse=True)
     for n in wanted:
         delete_clip(project, n)

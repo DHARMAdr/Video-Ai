@@ -580,6 +580,9 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 return self._json(box.t_find_videos((q.get("q") or [""])[0]))
             if route == "/api/video":
                 return self._serve_video((q.get("path") or [""])[0])
+            if route == "/api/app_icon":                 # the built-in or your own app picture
+                from . import appicon
+                return self._stream(appicon.current_png(state.out_dir))
             if route == "/api/teach":
                 from .. import teach
                 return self._json(teach.describe(state.out_dir))
@@ -744,6 +747,17 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             # remembered with the job, so an interrupted job can be started again with "Resume"
             state.jobs.request.value = {"path": route, "body": payload} if route != "/api/chat" else None
 
+            if route in ("/api/icon_set", "/api/icon_reset", "/api/icon_shortcut"):
+                from . import appicon                    # change the app picture (this computer only)
+                if not self._local_only():
+                    return
+                if route == "/api/icon_set":
+                    import base64
+                    raw = str(payload.get("data", "")).split(",", 1)[-1]
+                    return self._json(appicon.save_custom(state.out_dir, base64.b64decode(raw or "")))
+                if route == "/api/icon_reset":
+                    return self._json(appicon.reset(state.out_dir))
+                return self._json(appicon.make_shortcut(state.out_dir))
             if route == "/api/pick":
                 if not self._local_only():
                     return
@@ -831,6 +845,10 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                        "new": lambda: sequences.new(out, payload.get("name", "")),
                        "switch": lambda: sequences.switch(out, str(payload.get("id", ""))),
                        "rename": lambda: sequences.rename(out, str(payload.get("id", "")), str(payload.get("name", ""))),
+                       "tl_new": lambda: sequences.timeline_new(out, payload.get("name", ""), bool(payload.get("copy"))),
+                       "tl_switch": lambda: sequences.timeline_switch(out, payload.get("id", "")),
+                       "tl_rename": lambda: sequences.timeline_rename(out, payload.get("id", ""), str(payload.get("name", ""))),
+                       "tl_delete": lambda: sequences.timeline_delete(out, payload.get("id", "")),
                        "delete": lambda: sequences.delete(out, str(payload.get("id", ""))),
                        "copy": lambda: sequences.copy_range(out, _num(payload.get("start"), 0, 0), _num(payload.get("end"), 0, 0)),
                        "cut": lambda: sequences.copy_range(out, _num(payload.get("start"), 0, 0), _num(payload.get("end"), 0, 0), cut=True),
@@ -881,7 +899,7 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 if _busy(state):
                     raise ValueError("Another task is still running. Try again when it finishes.")
                 folder = project_dir(state, str(payload.get("project", "")))
-                count = edits.delete_clips(folder, None if payload.get("all") else payload.get("numbers"))
+                count = edits.delete_clips(folder, payload.get("numbers"), all_clips=bool(payload.get("all")))
                 return self._json({"deleted": count, **read_project(state, folder.name)})
             if route == "/api/clip_restore":
                 folder = project_dir(state, str(payload.get("project", "")))

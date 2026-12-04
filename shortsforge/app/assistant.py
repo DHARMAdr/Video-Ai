@@ -169,7 +169,7 @@ _CLIPS = {"type": "array", "items": {"type": "integer"}, "description": "Clip nu
 
 TOOLS += [
     _tool("set_look", "Change the look of the whole app (shape of tables, cards, buttons). One of: studio, "
-          "editor, glass, terminal, paper.", {"look": _STR}, ["look"]),
+          "editor, glass, terminal, paper, midnight, graphite, oled, contrast.", {"look": _STR}, ["look"]),
     _tool("open_screen", "Show a screen of the app to the user.",
           {"screen": {"type": "string", "enum": ["create", "clips", "find", "teach", "editor", "ask", "settings", "activity"]}},
           ["screen"]),
@@ -194,9 +194,11 @@ TOOLS += [
     _tool("delete_clip", "Remove a clip from a project (it can be restored).",
           {"project": _STR, "clip_number": _INT}, ["project", "clip_number"]),
     _tool("restore_clip", "Bring back the clip deleted last in a project.", {"project": _STR}, ["project"]),
-    _tool("delete_clips", "Delete SEVERAL clips of a project at once, or ALL of them (all=true). They can be "
-          "restored one by one.",
-          {"project": _STR, "all": _BOOL, "clip_numbers": {"type": "array", "items": {"type": "integer"}}},
+    _tool("delete_clips", "Delete SEVERAL clips of a project at once (give clip_numbers), or ALL of them "
+          "(all=true AND confirm=true, only after the user clearly said yes to deleting everything). Never use it "
+          "for cropping, trimming or editing - use trim_clip or the editor tools for that. They can be restored.",
+          {"project": _STR, "all": _BOOL, "confirm": _BOOL,
+           "clip_numbers": {"type": "array", "items": {"type": "integer"}}},
           ["project"]),
     _tool("delete_project", "Delete a whole project (all its clips). Ask the user to confirm first and pass "
           "confirm=true only after they said yes. The original video is never deleted.",
@@ -211,7 +213,9 @@ TOOLS += [
     _tool("editor_sequence", "Work with several small timelines (sequences) in the editor. action: list, new "
           "(name optional), switch (name like 'Sequence 2'), rename, delete, copy or cut (give start_seconds and "
           "end_seconds of the active timeline), paste (adds the copied pieces to the active sequence, at_seconds "
-          "optional), export_all (each sequence becomes its own short).",
+          "optional), export_all (each sequence becomes its own short). Extra timelines INSIDE the active sequence: "
+          "timeline_new (empty), timeline_copy (independent copy of the current one), timeline_switch (name like "
+          "'Timeline 2'), timeline_rename, timeline_delete.",
           {"action": _STR, "name": _STR, "start_seconds": _NUM, "end_seconds": _NUM, "at_seconds": _NUM}, ["action"]),
     _tool("editor_set_outputs", "Export the editor timeline in several shapes at once, e.g. mobile 9:16 and "
           "desktop 16:9. Give a list of shapes (9:16, 16:9, 1:1, 4:5, original or typed like 1280x720); the first "
@@ -220,6 +224,14 @@ TOOLS += [
     _tool("learn_kills", "Teach the app what the user's kills look like: give a video and the times "
           "(seconds) where the user got a kill.",
           {"video": _STR, "times": {"type": "array", "items": {"type": "number"}}}, ["video", "times"]),
+    _tool("approved_status", "What the app learned from the shots the user saved (how many, the usual length, "
+          "average score). Pass forget=true ONLY after the user clearly asked to erase it.", {"forget": _BOOL}),
+    _tool("regenerate_titles", "Write NEW numbered titles, descriptions and hashtags for one shot (clip_number) or "
+          "for every shot of a project (leave clip_number out).", {"project": _STR, "clip_number": _INT}, ["project"]),
+    _tool("clear_cache", "Delete temporary files only (analysis caches, previews). Never exported videos, shots "
+          "or originals. project is optional.", {"project": _STR}),
+    _tool("shot_to_editor", "Open one shot in the editor as a NEW sequence, cut from the original video.",
+          {"project": _STR, "clip_number": _INT}, ["project", "clip_number"]),
     _tool("teach_status", "What the app has learned about the user's kill feed."),
     _tool("open_folder", "Open a project's folder on the PC.", {"project": _STR}, ["project"]),
     _tool("save_to_pc", "Copy finished clips of a project into the PC's Videos\\ShortsForge folder "
@@ -322,7 +334,7 @@ TOOLS.append({"name": "write_post_texts",
 # Not allowed after reading web pages in the same message (a page could try to give orders).
 CHANGING_TOOLS = {"make_shorts", "trim_clip", "add_clip", "remember_note", "write_post_texts",
                   "edit_clips", "delete_clip", "restore_clip", "delete_clips", "delete_project", "make_strip",
-                  "strip_to_editor", "editor_set_outputs", "editor_sequence", "set_look", "learn_kills", "set_options",
+                  "strip_to_editor", "editor_set_outputs", "editor_sequence", "regenerate_titles", "clear_cache", "shot_to_editor", "set_look", "learn_kills", "set_options",
                   "open_folder", "find_scene", "save_to_pc", "combine_all", "set_settings",
                   "editor_add_video", "editor_keep_range", "editor_remove_range", "editor_split",
                   "editor_delete_piece", "editor_move_piece", "editor_change", "editor_add_text",
@@ -348,10 +360,39 @@ class ToolBox:
         self.context = dict(getattr(state, "context", None) or {})
 
     # ----- tools that work the window and the editor -----
+    def t_approved_status(self, forget=False):
+        from .. import approved
+        if forget:
+            return {"done": approved.forget(self.state.out_dir)}
+        return approved.summary(self.state.out_dir)
+
+    def t_regenerate_titles(self, project, clip_number=None):
+        from .. import titlegen, trends
+        folder = self._project(project)
+        count = titlegen.regenerate(folder, self.state.out_dir, int(clip_number) if clip_number else None,
+                                    trends.read_cache(self.state.out_dir))
+        self.ui.append({"do": "refresh"})
+        return {"done": True, "changed": count}
+
+    def t_clear_cache(self, project=""):
+        from .. import cache
+        if self._busy():
+            return {"error": "Another task is still running. Try again when it finishes."}
+        folder = self._project(project) if project else None
+        return {"done": True, **cache.clear(self.state.out_dir, folder.name if folder else "")}
+
+    def t_shot_to_editor(self, project, clip_number):
+        from .. import combine
+        folder = self._project(project)
+        done = combine.shot_to_sequence(folder, self.state.out_dir, int(clip_number))
+        self.ui.append({"do": "editor_reload"})
+        self.ui.append({"do": "open", "screen": "editor"})
+        return {"done": True, **{k: v for k, v in done.items() if k in ("added", "note")}}
+
     def t_set_look(self, look):
         look = str(look).lower().strip()
-        if look not in ("studio", "editor", "glass", "terminal", "paper"):
-            raise ValueError("Looks: studio, editor, glass, terminal, paper.")
+        if look not in ("studio", "editor", "glass", "terminal", "paper", "midnight", "graphite", "oled", "contrast"):
+            raise ValueError("Looks: studio, editor, glass, terminal, paper, midnight, graphite, oled, contrast.")
         self.ui.append({"do": "look", "value": look})
         return {"done": True, "look": look}
 
@@ -405,11 +446,15 @@ class ToolBox:
         self.ui.append({"do": "refresh"})
         return {"done": True, "deleted": entry.get("title"), "note": "It can be restored."}
 
-    def t_delete_clips(self, project, all=False, clip_numbers=None):
+    def t_delete_clips(self, project, all=False, clip_numbers=None, confirm=False):
         from . import edits
         if self._busy():
             return {"error": "Another task is still running. Try again when it finishes."}
-        count = edits.delete_clips(self._project(project), None if all else (clip_numbers or []))
+        if all and not confirm:                           # deleting everything always needs a clear yes
+            return {"error": "Ask the user to confirm deleting ALL clips, then call again with confirm=true."}
+        if not all and not clip_numbers:
+            return {"error": "Give the clip numbers to delete. Nothing was deleted."}
+        count = edits.delete_clips(self._project(project), clip_numbers, all_clips=bool(all))
         self.ui.append({"do": "refresh"})
         return {"done": True, "deleted": count, "note": "Each can be restored (newest first)."}
 
@@ -458,11 +503,24 @@ class ToolBox:
             elif action == "delete":
                 target = next((r for r in sequences.listing(out)["sequences"]
                                if name and name.lower() in (r["name"].lower(), r["id"])), None)
-                data = sequences.delete(out, (target or next(r for r in sequences.listing(out)["sequences"] if r["active"]))["id"])
+                if not target:                                # never guess which sequence to delete
+                    return {"error": "Say which sequence to delete (for example 'Sequence 2'). Nothing was deleted."}
+                data = sequences.delete(out, target["id"])
             elif action in ("copy", "cut"):
                 data = sequences.copy_range(out, start_seconds or 0, end_seconds or 0, cut=(action == "cut"))
             elif action == "paste":
                 data = sequences.paste_here(out, at_seconds)
+            elif action in ("timeline_new", "timeline_copy"):
+                data = sequences.timeline_new(out, name, copy=(action == "timeline_copy"))
+            elif action == "timeline_switch":
+                data = sequences.timeline_switch(out, name)
+            elif action == "timeline_rename":
+                cur = next(r for r in sequences.listing(out)["timelines"] if r["active"])
+                data = sequences.timeline_rename(out, cur["index"] + 1, name)
+            elif action == "timeline_delete":
+                if not name:
+                    return {"error": "Say which timeline to delete (for example 'Timeline 2'). Nothing was deleted."}
+                data = sequences.timeline_delete(out, name)
             elif action == "export_all":
                 job = self.state.jobs.start("export", lambda log: sequences.export_all(out, log))
                 self.started_jobs.append(job.id)
@@ -826,6 +884,10 @@ class ToolBox:
         "editor_sequence": lambda a, r: "Sequence action failed" if "error" in r else f"Sequence: {a.get('action')}",
         "editor_set_outputs": lambda a, r: "Set the outputs" if "error" not in r else "Could not set the outputs",
         "learn_kills": lambda a, r: "Started learning your kills" if r.get("started") else "Could not learn",
+        "approved_status": lambda a, r: f"Learned from {r.get('count', 0)} saved shot(s)" if "count" in r else "Cleared what I learned",
+        "regenerate_titles": lambda a, r: f"Wrote new titles ({r.get('changed', 0)} shot(s))" if r.get("done") else "Could not write titles",
+        "clear_cache": lambda a, r: f"Cleared {r.get('removed', 0)} temporary item(s)" if r.get("done") else "Could not clear",
+        "shot_to_editor": lambda a, r: "Opened the shot in a new editor sequence" if r.get("done") else "Could not open the shot",
         "teach_status": lambda a, r: "Checked what was learned",
         "open_folder": lambda a, r: "Opened the folder",
         "save_to_pc": lambda a, r: (f"Saved {r['count']} video(s) to the PC" if "count" in r else "Could not save"),

@@ -21,6 +21,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>ShortsForge</title>
+<link rel="icon" id="appIcon" href="/api/app_icon">
 <style>
   /* ---------- colours: light, then dark ---------- */
   :root {
@@ -351,6 +352,16 @@
   .dock .hist { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 12px; font-size: 13px;
                 max-height: 38vh; overflow: auto; display: grid; gap: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
   .seqbar { align-items: center; gap: 6px; margin: 6px 0; }
+  /* movable panels: a grip to drag, a corner to resize, a cross to close; the lock tick freezes them */
+  .dpanel { position: relative; }
+  .dpanel > .pgrip { position: absolute; top: 2px; right: 2px; z-index: 5; display: none; gap: 2px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 1px 3px; font-size: 12px; }
+  .dpanel:hover > .pgrip, .dpanel:focus-within > .pgrip { display: flex; }
+  .pgrip .drag { cursor: grab; user-select: none; touch-action: none; padding: 0 4px; }
+  .pgrip button { padding: 0 5px; min-height: 0; line-height: 1.3; }
+  .dpanel.moved { z-index: 4; box-shadow: 0 6px 18px rgba(0,0,0,.25); background: var(--bg); }
+  .dpanel.sized { overflow: auto; }
+  body.panels-locked .dpanel > .pgrip { display: none !important; }
+  .panelbar { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
   .seqtabs { display: flex; gap: 4px; flex-wrap: wrap; }
   .seqtabs button { border-radius: 8px 8px 0 0; padding: 4px 12px; }
   .seqtabs button[aria-selected=true] { background: var(--accent); color: #fff; font-weight: 600; }
@@ -380,6 +391,30 @@
     --bench: #eef1f7; --panel: #ffffff; --ink: #23283a; --muted: #667089; --rule: #d9deeb; --leader: #4f7cff; --leader-hi: #7197ff;
     --on-leader: #fff; --field: #f7f9fd; --kill: #e5484d; --log: #23283a; --warn: #fff2c7; --err: #ffe1e1; --flash: #e1e9ff;
     --hi: rgba(255,255,255,.9); --lo: rgba(35,40,58,.10); --lo-soft: rgba(35,40,58,.06); color-scheme: light; }
+  /* v0.17: looks taken from the NovaCut blueprint (section 7): same variables, new values */
+  html[data-look="midnight"]:root { --bench: #101114; --panel: #191b20; --ink: #f3f4f6; --muted: #a5aab4; --rule: #30343d; --leader: #7c6cff; --leader-hi: #a99fff;
+    --on-leader: #fff; --field: #14161a; --kill: #ff5d73; --log: #0b0c0f; --warn: #3a3217; --err: #3b1d24; --flash: #2a2650; --hi: transparent; --lo: transparent; --lo-soft: transparent; color-scheme: dark; }
+  html[data-look="graphite"]:root { --bench: #1c1d20; --panel: #26282c; --ink: #e8e9ec; --muted: #9a9ea8; --rule: #3a3d44; --leader: #4da3ff; --leader-hi: #7dbbff;
+    --on-leader: #04121f; --field: #1f2125; --kill: #ff6b6b; --log: #141518; --warn: #3a3217; --err: #3b1d24; --flash: #1d3550; --hi: transparent; --lo: transparent; --lo-soft: transparent; color-scheme: dark; }
+  html[data-look="oled"]:root { --bench: #000000; --panel: #0a0a0a; --ink: #f2f2f2; --muted: #8d8d8d; --rule: #232323; --leader: #b794ff; --leader-hi: #cdb4ff;
+    --on-leader: #10051f; --field: #050505; --kill: #ff5d73; --log: #000; --warn: #2a2410; --err: #2a1217; --flash: #241a3d; --hi: transparent; --lo: transparent; --lo-soft: transparent; color-scheme: dark; }
+  html[data-look="contrast"]:root { --bench: #000000; --panel: #000000; --ink: #ffffff; --muted: #e0e0e0; --rule: #ffffff; --leader: #ffd400; --leader-hi: #ffe566;
+    --on-leader: #000; --field: #000; --kill: #ff6b6b; --log: #000; --warn: #3a3000; --err: #4a0000; --flash: #333300; --hi: transparent; --lo: transparent; --lo-soft: transparent; color-scheme: dark; }
+  html[data-look="contrast"] *:focus-visible { outline: 3px solid #ffd400 !important; outline-offset: 2px; }
+  html[data-look="midnight"] button, html[data-look="graphite"] button, html[data-look="oled"] button, html[data-look="contrast"] button { background: var(--panel); box-shadow: none; }
+  html[data-look="midnight"] button.primary, html[data-look="graphite"] button.primary, html[data-look="oled"] button.primary, html[data-look="contrast"] button.primary { background: var(--leader); color: var(--on-leader); border-color: var(--leader); }
+  html[data-look="midnight"] body, html[data-look="graphite"] body, html[data-look="oled"] body, html[data-look="contrast"] body { background: var(--bench); }
+  html[data-look="midnight"] .tab[aria-current="page"], html[data-look="graphite"] .tab[aria-current="page"], html[data-look="oled"] .tab[aria-current="page"], html[data-look="contrast"] .tab[aria-current="page"] { background: var(--leader); color: var(--on-leader); }
+  /* appearance options (Settings): accent colour, density, interface size, big scroll bars */
+  html[data-accent] { --leader: var(--accent-c); --leader-hi: color-mix(in srgb, var(--accent-c) 70%, #fff); }
+  html[data-density="compact"] button, html[data-density="compact"] select, html[data-density="compact"] input { padding-top: 3px; padding-bottom: 3px; }
+  html[data-density="compact"] .card, html[data-density="compact"] .stack { gap: 6px; }
+  html[data-density="spacious"] button, html[data-density="spacious"] select, html[data-density="spacious"] input { padding-top: 10px; padding-bottom: 10px; }
+  html[data-density="spacious"] .stack { gap: 14px; }
+  html[data-bigscroll] * { scrollbar-width: auto; scrollbar-color: var(--leader) var(--field); }
+  html[data-bigscroll] ::-webkit-scrollbar { width: 18px; height: 18px; }
+  html[data-bigscroll] ::-webkit-scrollbar-track { background: var(--field); }
+  html[data-bigscroll] ::-webkit-scrollbar-thumb { background: var(--leader); border-radius: 9px; border: 3px solid var(--field); min-height: 40px; min-width: 40px; }
   /* flat looks: no gradient buttons, no raised edges */
   html[data-look="editor"] button, html[data-look="terminal"] button { background: var(--panel); box-shadow: none; }
   html[data-look="editor"] button.primary, html[data-look="terminal"] button.primary { background: var(--leader); color: var(--on-leader); border-color: var(--leader); }
@@ -679,6 +714,13 @@
         </section>
 
         <button id="go" class="primary big" type="button">Make shorts</button>
+
+        <!-- Shows the video you chose, so you can check it is the right one (links on the web cannot be shown). -->
+        <section id="srcPreview" hidden>
+          <h2>Your video</h2>
+          <video id="srcVideo" controls preload="metadata" playsinline style="max-width:100%;max-height:40vh;background:#000;border-radius:8px"></video>
+          <p class="hint" id="srcName" style="margin:2px 0 0"></p>
+        </section>
       </div>
     </section>
 
@@ -712,6 +754,11 @@
           <select id="eSticker" aria-label="Add a sticker" data-tip="Add a sticker"></select>
           <select id="eKnown" aria-label="Add a video found on this PC" data-tip="Add a video found on this PC"></select>
         </div>
+        <span class="panelbar" id="ePanelBar">
+          <label class="sync" title="When ticked, panels cannot be moved, resized or closed by accident"><input type="checkbox" id="ePanelLock"> Lock panels</label>
+          <select id="ePanelShow" aria-label="Show a closed panel"><option value="">Closed panels...</option></select>
+          <button type="button" class="quiet ico" id="ePanelReset" data-icon="rotate-ccw" data-tip="Put every panel back where it was">Reset layout</button>
+        </span>
         <button type="button" class="quiet tool ico" id="eKeysHelp" data-icon="keyboard" data-tip="See and change the keyboard shortcuts" data-key="?">Shortcuts</button>
       </div>
       <div class="emain">
@@ -786,6 +833,14 @@
         <button type="button" class="ico" id="eZoomFit" data-icon="maximize-2" data-tip="Fit the whole timeline" data-key="Shift+Z">Fit</button>
         <button type="button" class="quiet ico" id="eNew" data-icon="eraser" data-tip="Clear everything on the timeline" data-key="Ctrl+N">Clear all</button>
         <span id="eTotal" class="hint" style="margin:0"></span>
+      </div>
+      <div class="wrap seqbar" id="eTlBar" aria-label="Timelines inside this sequence">
+        <span class="hint" style="margin:0">Timelines in this sequence:</span>
+        <div id="eTlTabs" class="seqtabs" role="tablist"></div>
+        <button type="button" class="ico" id="eTlNew" data-icon="plus" data-tip="Add an empty timeline to this sequence">New timeline</button>
+        <button type="button" class="ico" id="eTlCopy" data-icon="copy" data-tip="Make an independent copy of this timeline (changing one never changes the other)">Copy timeline</button>
+        <button type="button" class="ico quiet" id="eTlRename" data-icon="pencil" data-tip="Rename this timeline">Rename</button>
+        <button type="button" class="ico quiet" id="eTlDel" data-icon="trash-2" data-tip="Delete this timeline">Delete timeline</button>
       </div>
       <div class="wrap seqbar" id="eSeqBar" aria-label="Sequences (small timelines)">
         <div id="eSeqTabs" class="seqtabs" role="tablist"></div>
@@ -963,7 +1018,26 @@
       <p class="hint" style="margin:0">Changes the shape of everything: corners, tables, cards, buttons. Dark or light mode still works on top of it (the Editor and Terminal looks are always dark).</p>
       <label class="field"><span>Look</span><select id="lookSel">
         <option value="studio">Studio (default, raised 3D buttons)</option><option value="editor">Editor (flat, dark, like a video editor)</option>
-        <option value="glass">Glass (soft, translucent)</option><option value="terminal">Terminal (sharp, monospace)</option><option value="paper">Paper (light, airy)</option></select></label>
+        <option value="glass">Glass (soft, translucent)</option><option value="terminal">Terminal (sharp, monospace)</option><option value="paper">Paper (light, airy)</option>
+        <option value="midnight">Midnight Dark (low glare)</option><option value="graphite">Graphite (charcoal)</option><option value="oled">OLED Black</option><option value="contrast">High Contrast (accessibility)</option></select></label>
+      <div class="row" style="flex-wrap:wrap;gap:10px;align-items:end">
+        <label class="field"><span>Accent colour</span><input type="color" id="accentSel" value="#7c6cff" aria-label="Accent colour"></label>
+        <label class="field"><span>Spacing</span><select id="densitySel"><option value="comfortable">Comfortable</option><option value="compact">Compact</option><option value="spacious">Spacious</option></select></label>
+        <label class="field"><span>Interface size</span><select id="scaleSel"><option value="100">100%</option><option value="90">90%</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option></select></label>
+        <label class="sync"><input type="checkbox" id="bigScroll"> Big scroll bars</label>
+        <button type="button" class="quiet" id="appearReset">Reset appearance</button>
+      </div>
+    </section>
+    <section>
+      <h2>App icon</h2>
+      <p class="hint" style="margin:0">Choose a picture you are allowed to use. It becomes the app picture in the window. On Windows you can also make a desktop shortcut that uses it (the icon of the installed .exe itself is fixed when the app is built).</p>
+      <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">
+        <img id="iconPrev" alt="Current app icon" width="64" height="64" style="border-radius:14px">
+        <input type="file" id="iconFile" accept="image/png,image/jpeg,image/webp" hidden>
+        <button type="button" id="iconPick">Choose a picture...</button>
+        <button type="button" class="quiet" id="iconReset">Use the built-in icon</button>
+        <button type="button" class="quiet" id="iconShortcut">Make a desktop shortcut with it</button>
+      </div>
     </section>
     <section>
       <h2>Storage</h2>
@@ -1142,7 +1216,7 @@
   function applyTheme(t) { if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; }
   applyTheme(store.get('sf-theme'));
   // The look (shape of the app): studio (default), editor (CapCut-like), glass, terminal, paper.
-  const LOOKS = ['studio', 'editor', 'glass', 'terminal', 'paper'];
+  const LOOKS = ['studio', 'editor', 'glass', 'terminal', 'paper', 'midnight', 'graphite', 'oled', 'contrast'];
   function applyLook(v) { if (LOOKS.includes(v) && v !== 'studio') document.documentElement.dataset.look = v; else delete document.documentElement.dataset.look; }
   applyLook(store.get('sf-look'));
   // ---- storage: clear temporary files (never clips / exports / originals) ----
@@ -1157,6 +1231,40 @@
     if (e.target.id === 'cacheProjBtn' && current) cacheClear(current.name);
   });
   document.addEventListener('change', e => { if (e.target.id === 'lookSel') window.SF.setLook(e.target.value); });
+  // ---- app icon: built-in or your own picture ----
+  function showIcon() {
+    const u = '/api/app_icon?t=' + encodeURIComponent(token) + '&v=' + Date.now();
+    const l = $('#appIcon'); if (l) l.href = u; const i = $('#iconPrev'); if (i) i.src = u;
+  }
+  showIcon();
+  $('#iconPick').addEventListener('click', () => $('#iconFile').click());
+  $('#iconFile').addEventListener('change', () => {
+    const f = $('#iconFile').files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = async () => { try { await api('/api/icon_set', { data: r.result }); showIcon(); toast('New app icon saved.'); } catch (e) { toast(e.message); } };
+    r.readAsDataURL(f); $('#iconFile').value = '';
+  });
+  $('#iconReset').addEventListener('click', async () => { try { await api('/api/icon_reset', {}); showIcon(); toast('Back to the built-in icon.'); } catch (e) { toast(e.message); } });
+  $('#iconShortcut').addEventListener('click', async () => { try { await api('/api/icon_shortcut', {}); toast('Desktop shortcut made.'); } catch (e) { toast(e.message); } });
+  // Appearance options from the blueprint: accent colour, spacing, interface size, big scroll bars (all remembered).
+  function applyAppearance() {
+    const r = document.documentElement, g = k => { try { return store.get(k); } catch (e) { return null; } };
+    const accent = g('sf-accent'); if (accent) { r.dataset.accent = '1'; r.style.setProperty('--accent-c', accent); } else { delete r.dataset.accent; r.style.removeProperty('--accent-c'); }
+    const d = g('sf-density'); if (d && d !== 'comfortable') r.dataset.density = d; else delete r.dataset.density;
+    const sc = +g('sf-scale') || 100; r.style.fontSize = sc === 100 ? '' : sc + '%';
+    if (g('sf-bigscroll') === '1') r.dataset.bigscroll = '1'; else delete r.dataset.bigscroll;
+    if ($('#accentSel')) { $('#accentSel').value = accent || '#7c6cff'; $('#densitySel').value = d || 'comfortable'; $('#scaleSel').value = String(sc); $('#bigScroll').checked = g('sf-bigscroll') === '1'; }
+  }
+  applyAppearance();
+  document.addEventListener('input', e => { if (e.target.id === 'accentSel') { store.set('sf-accent', e.target.value); applyAppearance(); } });
+  document.addEventListener('change', e => {
+    if (e.target.id === 'densitySel') store.set('sf-density', e.target.value);
+    else if (e.target.id === 'scaleSel') store.set('sf-scale', e.target.value);
+    else if (e.target.id === 'bigScroll') store.set('sf-bigscroll', e.target.checked ? '1' : '0');
+    else return;
+    applyAppearance();
+  });
+  document.addEventListener('click', e => { if (e.target.id === 'appearReset') { ['sf-accent', 'sf-density', 'sf-scale', 'sf-bigscroll'].forEach(k => store.set(k, '')); applyAppearance(); } });
   window.SF = Object.assign(window.SF || {}, { setLook(v) { applyLook(v); store.set('sf-look', v); const s = $('#lookSel'); if (s) s.value = LOOKS.includes(v) ? v : 'studio'; }, looks: LOOKS });
   $$('.toggle-theme').forEach(b => b.addEventListener('click', () => {
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
@@ -1239,7 +1347,19 @@
         `<option value="${esc(v.path)}">${esc(v.path.split(/[\\/]/).pop())}</option>`).join('');
     } catch (e) { /* not important */ }
   }
-  $('#known').addEventListener('change', () => { if ($('#known').value) $('#source').value = $('#known').value; });
+  $('#known').addEventListener('change', () => { if ($('#known').value) { $('#source').value = $('#known').value; showSource(); } });
+  // Show the chosen video at the end of the Create screen (a local file only; a web link has nothing to play yet).
+  function showSource() {
+    const v = $('#source').value.trim(), box = $('#srcPreview'), vid = $('#srcVideo');
+    const local = v && !/^[a-z][a-z0-9+.-]*:\/\//i.test(v) && /\.(mp4|mov|mkv|webm|avi|m4v|ts|flv|wmv)$/i.test(v);
+    if (!local) { if (!vid.paused) vid.pause(); box.hidden = true; vid.removeAttribute('src'); return; }
+    const url = '/api/video?path=' + encodeURIComponent(v) + '&t=' + encodeURIComponent(token);
+    if (vid.dataset.p !== v) { vid.dataset.p = v; vid.src = url; }
+    $('#srcName').textContent = v.split(/[\\/]/).pop(); box.hidden = false;
+  }
+  $('#source').addEventListener('change', showSource);
+  new MutationObserver(showSource).observe($('#source'), { attributes: true });
+  setInterval(() => { if ($('#source').dataset.last !== $('#source').value) { $('#source').dataset.last = $('#source').value; showSource(); } }, 800);
 
   $('#go').addEventListener('click', () => {
     const source = $('#source').value.trim();
@@ -1821,7 +1941,8 @@
   const foldBar = (el, btn, on) => {
     el.classList.toggle('mini', on);
     btn.dataset.icon = on ? 'chevron-left' : 'chevron-right';
-    btn.innerHTML = SF.icons.svg(btn.dataset.icon);
+    btn.innerHTML = ''; btn.removeAttribute('data-iconed');            // icons.js (loaded later) draws the arrow
+    if (window.SF && SF.icons) SF.icons.scan(btn.parentNode);
     btn.title = on ? 'Show the command bar' : 'Collapse (the microphone keeps working)';
     btn.setAttribute('aria-expanded', String(!on));
     try { localStorage.setItem('sf.fold.' + el.id, on ? '1' : '0'); } catch (e) { /* storage may be blocked */ }

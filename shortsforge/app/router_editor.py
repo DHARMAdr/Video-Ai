@@ -137,6 +137,17 @@ def parse(raw: str, low: str):
         if re.fullmatch(pattern, low):
             return _intent("press_editor_action", action=action)
 
+    # ----- extra timelines inside the same sequence: "new timeline", "copy this timeline", "go to timeline 3" -----
+    tnum = re.search(r"\btimeline\s*(?:no\.?\s*)?(\d+)\b", low)
+    if re.search(r"\b(?:copy|duplicate|clone)\b.*\b(?:this|current|the)?\s*timeline\b", low) and not span(low):
+        return _intent("editor_sequence", action="timeline_copy")
+    if re.search(r"\b(?:new|add|create|make|another|extra)\s+(?:a\s+)?timeline\b", low):
+        return _intent("editor_sequence", action="timeline_new")
+    if tnum and re.search(r"\b(?:switch|go|open|change|use|select|show)\b", low):
+        return _intent("editor_sequence", action="timeline_switch", name=f"timeline {tnum.group(1)}")
+    if tnum and re.search(r"\b(?:delete|remove|close)\b", low):
+        return _intent("editor_sequence", action="timeline_delete", name=f"timeline {tnum.group(1)}")
+
     # ----- several timelines (sequences) -----
     if re.search(r"\bsequences?\b|\b(?:new|another|separate|second|extra)\s+timeline\b|"
                  r"\b(?:switch|go|change)\b.*\btimeline\s*\d+\b", low):

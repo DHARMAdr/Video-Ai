@@ -259,15 +259,25 @@ def parse(text: str):
         return {"intent": "theme", "theme": m.group(1)}
 
     # ----- the look of the app -----
-    m = re.search(r"\b(studio|editor|glass|terminal|paper)\b.*\b(?:look|theme|style|skin)\b|\b(?:look|theme|style|skin)\b.*\b(studio|editor|glass|terminal|paper)\b", low)
+    m = re.search(r"\b(studio|editor|glass|terminal|paper|midnight|graphite|oled|contrast)\b.*\b(?:look|theme|style|skin)\b|\b(?:look|theme|style|skin)\b.*\b(studio|editor|glass|terminal|paper|midnight|graphite|oled|contrast)\b", low)
     if m and re.search(r"\b(?:use|switch|change|set|make|apply|go|turn|try|give)\b", low) and not re.search(r"\b(?:timeline|clip|video)\b", low):
         return {"intent": "look", "look": m.group(1) or m.group(2)}
+
+    # ----- new titles / clear temporary files / what the app learned (all work offline) -----
+    if re.search(r"\b(?:regenerate|redo|rewrite|refresh|new|different)\b.*\b(?:titles?|descriptions?|hashtags?)\b", low):
+        shot = re.search(r"\b(?:shot|clip|short)\s*(?:no\.?\s*)?(\d+)\b", low)
+        return {"intent": "titles_regen", "project": raw, "number": int(shot.group(1)) if shot else None}
+    if re.search(r"\b(?:clear|clean|empty|free)\b.*\b(?:cache|temporary files?|temp files?)\b", low):
+        return {"intent": "clear_cache", "project": raw}
+    if re.search(r"\bwhat (?:have you|did you|has the app) learn", low):
+        return {"intent": "approved"}
 
     # ----- delete everything / a whole project / the combined video -----
     if re.search(r"\b(?:delete|remove|clear|erase|trash|wipe)\b", low) and \
             re.search(r"\b(?:all|every|each|everything)\b.*\b(?:clips?|shots?|shorts?|reels?)\b|\b(?:clips?|shots?|shorts?)\b.*\b(?:all|everything)\b", low) and \
             not re.search(r"\bproject\b", low):
-        return {"intent": "delete_all", "project": raw}
+        return {"intent": "delete_all", "project": raw,
+                "confirmed": bool(re.search(r"\b(?:yes|confirm|confirmed|sure|i am sure|go ahead)\b", low))}
     if re.search(r"\b(?:delete|remove|erase|trash|wipe)\b.*\b(?:whole |entire |this |the )?project\b", low):
         return {"intent": "delete_project", "project": raw,
                 "confirmed": bool(re.search(r"\b(?:yes|confirm|confirmed|sure|i am sure|go ahead)\b", low))}
@@ -489,6 +499,21 @@ def execute(intent: dict, toolbox, memory):
             toolbox.ui.append({"do": "open", "screen": "editor"})
         return reply, actions
 
+    if kind == "titles_regen":
+        project = _pick_project(toolbox, intent["project"])
+        if not project:
+            return "You need a project first. Make some shorts, then I can write titles.", actions
+        data = run("regenerate_titles", project=project, clip_number=intent.get("number"))
+        return data.get("error") or f"Wrote new titles, descriptions and hashtags ({data['changed']} shot(s) of **{project}**).", actions
+    if kind == "clear_cache":
+        data = run("clear_cache")
+        return data.get("error") or (f"Cleared temporary files ({data.get('removed', 0)} item(s)). "
+                                     "Your exported videos, shots and originals were not touched."), actions
+    if kind == "approved":
+        data = run("approved_status")
+        return (f"I learned from **{data['count']}** shot(s) you saved. Usual length: {data['typical_length']} s, "
+                f"average score: {data['average_score']}." if data.get("count") else
+                "Nothing yet. Save some shots you like to your PC and I will learn from them."), actions
     if kind == "screen":
         data = run("open_screen", screen=intent["screen"])
         return data.get("error") or f"Opened {intent['screen']}.", actions
@@ -503,7 +528,10 @@ def execute(intent: dict, toolbox, memory):
         if not project:
             return "You need a project first. Make some shorts, then I can do that.", actions
         if kind == "delete_all":
-            data = run("delete_clips", project=project, all=True)
+            if not intent.get("confirmed"):               # SAFETY: deleting every shot needs a clear yes
+                return (f"This deletes ALL the shots of **{project}** (they can be restored one by one, and your "
+                        f"original video stays). Say **yes, delete all shots** to confirm."), actions
+            data = run("delete_clips", project=project, all=True, confirm=True)
             return data.get("error") or (f"Deleted all {data['deleted']} clip(s) of **{project}**. "
                                          "Say \"restore the clip\" to bring the last one back."), actions
         if kind == "delete_project":

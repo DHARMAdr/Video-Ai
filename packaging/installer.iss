@@ -20,6 +20,7 @@ DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=ShortsForge-Setup
+SetupIconFile=icon.ico
 Compression=lzma2/fast
 SolidCompression=no
 ArchitecturesInstallIn64BitMode=x64compatible

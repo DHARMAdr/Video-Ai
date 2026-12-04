@@ -64,6 +64,7 @@ exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
     name="ShortsForge",
+    icon=os.path.join(ROOT, "packaging", "icon.ico"),   # the app icon (drawn by packaging/make_icon.py)
     console=False,            # no black console window (errors go to Documents/ShortsForge/app.log)
     upx=False,                # UPX makes some AV tools suspicious; size is not our main concern
 )

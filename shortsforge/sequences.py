@@ -54,11 +54,15 @@ def _write(out_dir, data: dict) -> None:
 
 
 def _park_active(out_dir, data: dict) -> None:
-    """Copy the editor's current draft into the active sequence's slot."""
+    """Copy the editor's current draft into the active sequence's slot (and its active timeline tab)."""
     draft = timeline_ops.Draft(out_dir)
     for item in data["items"]:
         if item["id"] == data["active"]:
             item["timeline"] = draft.load()
+            tabs = item.get("tabs")
+            if tabs:                                         # keep the active timeline tab in step
+                item["tab"] = min(max(int(item.get("tab", 0)), 0), len(tabs) - 1)
+                tabs[item["tab"]]["timeline"] = item["timeline"]
 
 
 def listing(out_dir) -> dict:
@@ -71,7 +75,8 @@ def listing(out_dir) -> dict:
         rows.append({"id": item["id"], "name": item["name"], "active": item["id"] == data["active"],
                      "pieces": len(tl.get("segments", [])), "seconds": round(timeline_ops.total_length(tl), 1)})
     clip = data["clipboard"]
-    return {"sequences": rows, "clipboard": len(clip["segments"]) if clip else 0,
+    active = next(i for i in data["items"] if i["id"] == data["active"])
+    return {"timelines": _tab_rows(active), "sequences": rows, "clipboard": len(clip["segments"]) if clip else 0,
             "clipboard_seconds": round(sum(timeline_ops.piece_length(s) for s in clip["segments"]), 1) if clip else 0}
 
 
@@ -247,3 +252,101 @@ def export_all(out_dir, log=print) -> dict:
     if not done:
         raise ValueError("None of the sequences has a video on it yet.")
     return {"files": done, "project_name": edits.EDITS}
+
+
+# ---------------------------------------------------------------------------------------------------
+# Extra timelines INSIDE one sequence ("Timeline 1", "Timeline 2" ... like CapCut's timeline tabs)
+# WHY: you may want two different cuts of the same material in one sequence and flip between them.
+# HOW: the sequence keeps a "tabs" list. The editor draft is always the ACTIVE tab, so every editor
+#      tool keeps working unchanged. A copy is a deep copy through JSON, so editing one never changes
+#      the other. Switching parks the draft first, so nothing is lost.
+# HOW TO IMPROVE: show all timelines stacked in one view; drag clips between them.
+# ---------------------------------------------------------------------------------------------------
+MAX_TIMELINES = 20
+
+
+def _active_item(data: dict) -> dict:
+    return next(i for i in data["items"] if i["id"] == data["active"])
+
+
+def _ensure_tabs(item: dict) -> list:
+    """Give a sequence its tabs list (the old single timeline becomes "Timeline 1")."""
+    if not item.get("tabs"):
+        item["tabs"] = [{"name": "Timeline 1", "timeline": item.get("timeline") or timeline_ops.empty()}]
+        item["tab"] = 0
+    return item["tabs"]
+
+
+def _tab_rows(item: dict) -> list:
+    tabs = item.get("tabs") or [{"name": "Timeline 1", "timeline": item.get("timeline")}]
+    cur = min(int(item.get("tab", 0)), len(tabs) - 1)
+    rows = []
+    for n, tab in enumerate(tabs):
+        tl = tab.get("timeline") or timeline_ops.empty()
+        rows.append({"index": n, "name": tab["name"], "active": n == cur,
+                     "pieces": len(tl.get("segments", [])), "seconds": round(timeline_ops.total_length(tl), 1)})
+    return rows
+
+
+def _find_tab(tabs: list, ident) -> int:
+    s = str(ident).strip().lower()
+    for n, tab in enumerate(tabs):
+        if s in (str(n + 1), tab["name"].lower(), f"timeline {n + 1}"):
+            return n
+    raise ValueError("There is no such timeline in this sequence.")
+
+
+def timeline_new(out_dir, name: str = "", copy: bool = False) -> dict:
+    """Add a timeline tab to the active sequence: empty, or an independent copy of the current one."""
+    data = _read(out_dir)
+    _park_active(out_dir, data)
+    item = _active_item(data)
+    tabs = _ensure_tabs(item)
+    if len(tabs) >= MAX_TIMELINES:
+        raise ValueError(f"You can have up to {MAX_TIMELINES} timelines in one sequence. Delete one first.")
+    base = json.loads(json.dumps(item["timeline"])) if copy else timeline_ops.empty()
+    label = str(name).strip()[:40] or (f"Timeline {len(tabs) + 1}" + (" copy" if copy else ""))
+    tabs.append({"name": _unique([t["name"] for t in tabs], label), "timeline": base})
+    item["tab"] = len(tabs) - 1
+    item["timeline"] = base
+    timeline_ops.Draft(out_dir)._save(base)
+    _write(out_dir, data)
+    return listing(out_dir)
+
+
+def timeline_switch(out_dir, ident) -> dict:
+    data = _read(out_dir)
+    _park_active(out_dir, data)
+    item = _active_item(data)
+    tabs = _ensure_tabs(item)
+    item["tab"] = _find_tab(tabs, ident)
+    item["timeline"] = tabs[item["tab"]]["timeline"] or timeline_ops.empty()
+    timeline_ops.Draft(out_dir)._save(item["timeline"])
+    _write(out_dir, data)
+    return listing(out_dir)
+
+
+def timeline_rename(out_dir, ident, name: str) -> dict:
+    data = _read(out_dir)
+    item = _active_item(data)
+    tabs = _ensure_tabs(item)
+    n = _find_tab(tabs, ident)
+    tabs[n]["name"] = _unique([t["name"] for k, t in enumerate(tabs) if k != n], str(name).strip()[:40] or tabs[n]["name"])
+    _write(out_dir, data)
+    return listing(out_dir)
+
+
+def timeline_delete(out_dir, ident) -> dict:
+    data = _read(out_dir)
+    _park_active(out_dir, data)
+    item = _active_item(data)
+    tabs = _ensure_tabs(item)
+    if len(tabs) <= 1:
+        raise ValueError("A sequence needs at least one timeline. Use Clear all to empty it.")
+    n = _find_tab(tabs, ident)
+    tabs.pop(n)
+    item["tab"] = min(int(item.get("tab", 0)), len(tabs) - 1)
+    item["timeline"] = tabs[item["tab"]]["timeline"] or timeline_ops.empty()
+    timeline_ops.Draft(out_dir)._save(item["timeline"])
+    _write(out_dir, data)
+    return listing(out_dir)
