@@ -78,18 +78,33 @@ jobs:
         run: |
           Copy-Item packaging\Start-ShortsForge.bat dist\ShortsForge\
           Copy-Item packaging\PORTABLE-README.txt dist\ShortsForge\README-PORTABLE.txt
-          # put the hidden "from the internet" tag on every file, like a downloaded zip does
-          Get-ChildItem dist\ShortsForge -Recurse -File | ForEach-Object { Set-Content -Path $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          # put the hidden "from the internet" tag on the files that matter for the window part
+          # (tagging every one of thousands of files made this step take over 20 minutes)
+          function Tag-Files {
+            $root = "dist\ShortsForge"
+            $files = @(Get-ChildItem $root -File) + @(Get-ChildItem "$root\_internal" -File -Filter *.dll -ErrorAction SilentlyContinue)
+            foreach ($d in "pythonnet", "clr_loader", "webview") {
+              $files += @(Get-ChildItem "$root\_internal\$d" -Recurse -File -ErrorAction SilentlyContinue)
+            }
+            foreach ($f in $files) { Set-Content -Path $f.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+            Write-Host "tagged $($files.Count) files"
+          }
+          function Run-Selftest {
+            $p = Start-Process -FilePath "dist\ShortsForge\ShortsForge.exe" -ArgumentList "--selftest" -PassThru
+            if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "self-test did not finish in 4 minutes" }
+            return $p.ExitCode
+          }
+          Tag-Files
           # 1) WITHOUT the app's own fix (information only - shows whether the tag really is the cause)
           $env:SF_NO_UNBLOCK = "1"
-          $p = Start-Process -FilePath "dist\ShortsForge\ShortsForge.exe" -ArgumentList "--selftest" -Wait -PassThru
-          Write-Host "WITHOUT unblock: exit code $($p.ExitCode)"; Get-Content "$env:USERPROFILE\Documents\ShortsForge\selftest.txt" | Select-String "pythonnet"
+          try { $code = Run-Selftest } catch { $code = "timeout/error: $_" }
+          Write-Host "WITHOUT unblock: exit code $code"; Get-Content "$env:USERPROFILE\Documents\ShortsForge\selftest.txt" | Select-String "pythonnet"
           Remove-Item Env:SF_NO_UNBLOCK
-          Get-ChildItem dist\ShortsForge -Recurse -File | ForEach-Object { Set-Content -Path $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          Tag-Files
           # 2) WITH the app's fix: this one must pass
-          $p = Start-Process -FilePath "dist\ShortsForge\ShortsForge.exe" -ArgumentList "--selftest" -Wait -PassThru
+          $code = Run-Selftest
           Get-Content "$env:USERPROFILE\Documents\ShortsForge\selftest.txt" | Select-String "pythonnet"
-          if ($p.ExitCode -ne 0) { throw "Portable folder check failed (tagged files)" }
+          if ($code -ne 0) { throw "Portable folder check failed (tagged files)" }
 
       - name: Zip the app
         run: Compress-Archive -Path dist\ShortsForge -DestinationPath ShortsForge-Windows.zip -CompressionLevel Fastest
