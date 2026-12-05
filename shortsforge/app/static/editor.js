@@ -566,10 +566,13 @@
   // WHY: choosing from small drop-downs is slow. Here every look, filter, effect, text style, sticker and
   // transition is one click. HOW: each tab builds a row of buttons; clicking applies it to the selected piece
   // (or to every piece when nothing is selected). HOW TO IMPROVE: show a live thumbnail of each look.
-  let libTab = 'media', knownVideos = [];
+  let libTab = 'looks', knownVideos = [];
   const piecesToChange = () => (sel && sel.k === 'v') ? [line.segments[sel.i]] : line.segments;
   const LIB = {
-    media: () => knownVideos.map(v => ({ label: v.name, icon: 'film', tip: 'Add this video to the timeline', run: () => add(v.path) })),
+    // Media: only videos used in your sequences (they still exist). A small picture + a short name (15 letters);
+    // the full name shows when you hover.
+    media: () => knownVideos.map(v => ({ label: shortName(v.name), thumb: '/api/thumb?path=' + encodeURIComponent(v.path) + '&t=' + encodeURIComponent(SF.token),
+      tip: v.name + (v.sequence ? ' (in ' + v.sequence + ')' : '') + ' - click to add to the timeline', icon: 'film', run: () => add(v.path) })),
     looks: () => Object.keys(LOOKS).map(n => ({ label: n, icon: 'wand-sparkles', tip: 'Apply this look', run: () => edit(() => piecesToChange().forEach(g => Object.assign(g, LOOKS[n]))) })),
     text: () => Object.keys(TITLES).map(n => ({ label: n, icon: 'type', tip: 'Add text in this style at the red line',
       run: () => edit(() => { line.texts.push({ text: 'Your text', start: round(now), end: round(now + 3), x: 0.5, ...TITLES[n], y: TITLES[n].y }); sel = { k: 't', i: line.texts.length - 1 }; }) })),
@@ -578,12 +581,16 @@
     effects: () => (choices ? choices.effects : []).map(n => ({ label: n, icon: 'sparkles', tip: 'Use this effect', run: () => edit(() => piecesToChange().forEach(g => { g.effect = n; })) })),
     transitions: () => (choices ? choices.transitions : []).map(n => ({ label: n, icon: 'blend', tip: 'Use this transition between pieces', run: () => edit(() => { line.transition.type = n; }) })),
   };
+  // 15 characters at most, spaces included; longer names end with "..." (still 15 in total)
+  const shortName = n => { const t = String(n || ''); return t.length > 15 ? t.slice(0, 12) + '...' : t; };
   let libItems = [];
   function drawLib() {
     document.querySelectorAll('#eLib [data-lib]').forEach(b => b.setAttribute('aria-selected', b.dataset.lib === libTab ? 'true' : 'false'));
     libItems = LIB[libTab]();
-    $('#eLibGrid').innerHTML = libItems.length ? libItems.map((it, i) => `<button type="button" class="chip" data-i="${i}" data-icon="${it.icon}" data-tip="${esc(it.tip)}">${esc(it.label)}</button>`).join('')
-      : '<span class="hint">Nothing here yet. Open the Create screen and press Find to list your videos.</span>';
+    $('#eLibGrid').innerHTML = libItems.length ? libItems.map((it, i) => it.thumb
+        ? `<button type="button" class="chip thumbchip" data-i="${i}" title="${esc(it.tip)}"><img src="${it.thumb}" alt="" loading="lazy" width="64" height="36"><span>${esc(it.label)}</span></button>`
+        : `<button type="button" class="chip" data-i="${i}" data-icon="${it.icon}" data-tip="${esc(it.tip)}">${esc(it.label)}</button>`).join('')
+      : '<span class="hint">Nothing here yet. Add a video to a sequence and it shows up here.</span>';
   }
   $('#eLib').addEventListener('click', e => {
     const tab = e.target.closest('[data-lib]'); if (tab) { libTab = tab.dataset.lib; drawLib(); return; }
@@ -805,10 +812,11 @@
     $('#eOutBoxes').innerHTML = [...OUT_CHOICES, ...customs.map(c => [c, c])].map(([v, t]) =>
       `<label><input type="checkbox" data-out="${esc(v)}" ${have.has(v) ? 'checked' : ''} ${v === line.aspect ? 'disabled title="This is the main output"' : ''}> ${esc(t)}</label>`).join('');
     const box = $('#eStage2Box'), first = (line.outputs || [])[0];
-    box.hidden = !first;
+    box.hidden = !first || $('#eOnlyOne').checked;        // "Show only one preview" hides the second picture, not the second export
+    $('#eStageBar').hidden = !first;
     if (first) {
       const dims = /^(\d+)x(\d+)$/.exec(first.aspect), ratio = dims ? +dims[1] / +dims[2] : first.aspect === 'original' ? (video.videoWidth || 16) / (video.videoHeight || 9) : first.aspect.split(':')[0] / first.aspect.split(':')[1];
-      const c = $('#eStage2'); c.height = 150; c.width = Math.round(150 * ratio); c.dataset.ratio = ratio;
+      const c = $('#eStage2'); c.height = 300; c.width = Math.round(300 * ratio); c.dataset.ratio = ratio;   // drawn big, shown at the height of the main preview
       $('#eStage2Label').textContent = 'Output 2: ' + first.aspect + (line.outputs.length > 1 ? ' (+' + (line.outputs.length - 1) + ' more)' : '') + ' (preview is centred; the export follows "How the picture fits")';
       mirror();
     }
@@ -819,7 +827,8 @@
     if (mirroring) return; mirroring = true;
     const loop = () => {
       const c = $('#eStage2'), box = $('#eStage2Box');
-      if (box.hidden || !$('#view-editor') || $('#view-editor').hidden) { mirroring = false; return; }
+      if ($('#eStageBar').hidden || !$('#view-editor') || $('#view-editor').hidden) { mirroring = false; return; }
+      if (box.hidden) { requestAnimationFrame(loop); return; }
       if (video.videoWidth && $('#eSync').checked) {      // unticked: the second preview keeps its last picture
         const r = +c.dataset.ratio || 1, vw = video.videoWidth, vh = video.videoHeight;
         let sw = vw, sh = vw / r; if (sh > vh) { sh = vh; sw = vh * r; }
@@ -829,6 +838,10 @@
     };
     loop();
   }
+  $('#eOnlyOne').addEventListener('change', () => { drawOutputs(); try { localStorage.setItem('sf.onlyOne', $('#eOnlyOne').checked ? '1' : ''); } catch (e) { /* private window */ } });
+  try { $('#eOnlyOne').checked = localStorage.getItem('sf.onlyOne') === '1'; } catch (e) { /* private window */ }
+  // keep the second preview exactly as tall as the main one (so they line up side by side)
+  if (window.ResizeObserver) new ResizeObserver(() => { $('#eStages').style.setProperty('--stageh', $('#eStage').clientHeight + 'px'); }).observe($('#eStage'));
   $('#eOutBoxes').addEventListener('change', e => {
     const v = e.target.dataset.out; if (!v) return;
     edit(() => {
@@ -857,6 +870,13 @@
     const tls = data.timelines || [];                          // the extra timelines inside this sequence
     $('#eTlTabs').innerHTML = tls.map(r => `<button type="button" role="tab" data-tl="${r.index + 1}" aria-selected="${r.active}" title="${r.pieces} pieces, ${r.seconds} s">${esc(r.name)}</button>`).join('');
     $('#eTlDel').disabled = tls.length < 2;
+    // stacked overview: every timeline of this sequence as a row, the active one highlighted
+    const longest = Math.max(1, ...tls.map(r => r.seconds));
+    $('#eTlStack').innerHTML = tls.length < 2 ? '' : tls.map(r => `<div class="tlrow2" data-tl="${r.index + 1}" aria-current="${r.active}" title="Click to edit ${esc(r.name)}">
+      <span class="nm">${esc(r.name)} <small>${r.seconds}s</small></span>
+      <span class="trk">${(r.bars || []).map(([a, l]) => `<i style="left:${(a / longest * 100).toFixed(2)}%;width:${Math.max(0.4, l / longest * 100).toFixed(2)}%"></i>`).join('')}</span></div>`).join('');
+    $('#eTlMove').hidden = tls.length < 2;
+    $('#eMvTarget').innerHTML = tls.filter(r => !r.active).map(r => `<option value="${r.index + 1}">${esc(r.name)}</option>`).join('');
   }
   async function seqDo(body, then) {
     try {
@@ -872,6 +892,18 @@
   $('#eSeqDel').addEventListener('click', () => { const t = $('#eSeqTabs [aria-selected=true]'); if (t && confirm('Delete the sequence "' + t.textContent + '"?')) seqDo({ do: 'delete', id: t.dataset.seq }); });
   // Timelines inside the same sequence (Timeline 1, 2, 3 ... up to 20). A copy is fully independent.
   $('#eTlTabs').addEventListener('click', e => { const id = e.target.dataset.tl; if (id && e.target.getAttribute('aria-selected') !== 'true') seqDo({ do: 'tl_switch', id }); });
+  $('#eTlStack').addEventListener('click', e => { const row = e.target.closest('[data-tl]'); if (row && row.getAttribute('aria-current') !== 'true') seqDo({ do: 'tl_switch', id: row.dataset.tl }); });
+  $('#eMvSel').addEventListener('click', () => {
+    if (!sel || sel.k !== 'v') return SF.toast('Click a piece on the timeline first.');
+    const [a, b] = span('v', line.segments[sel.i]); $('#eMvFrom').value = a.toFixed(1); $('#eMvEnd').value = b.toFixed(1);
+  });
+  const moveRange = cut => {
+    const a = parseTime($('#eMvFrom').value), b = parseTime($('#eMvEnd').value), to = $('#eMvTarget').value;
+    if (!(b > a)) return SF.toast('Type a "from" and a later "to" time, or use the selected piece.');
+    seqDo({ do: 'tl_move', to, start: a, end: b, cut }, cut ? 'Moved to the other timeline.' : 'Copied to the other timeline.');
+  };
+  $('#eMvCopy').addEventListener('click', () => moveRange(false));
+  $('#eMvCut').addEventListener('click', () => moveRange(true));
   $('#eTlNew').addEventListener('click', () => seqDo({ do: 'tl_new', name: '' }, 'New empty timeline in this sequence.'));
   $('#eTlCopy').addEventListener('click', () => seqDo({ do: 'tl_new', name: '', copy: true }, 'Copied. Changes to the copy never change the first one.'));
   $('#eTlRename').addEventListener('click', () => { const b = $('#eTlTabs [aria-selected=true]'); const name = b && prompt('Name for this timeline:', b.textContent); if (name) seqDo({ do: 'tl_rename', id: b.dataset.tl, name }); });
@@ -897,6 +929,7 @@
       if (s.w) { el.style.width = s.w + 'px'; } else { el.style.width = ''; }
       if (s.h) { el.style.height = s.h + 'px'; } else { el.style.height = ''; }
       el.classList.toggle('sized', !!(s.w || s.h));
+      el.classList.toggle('vert', !!s.vert);
       el.style.resize = $('#ePanelLock').checked ? 'none' : (s.w || s.h ? 'both' : '');
       el.hidden = !!s.closed;
     };
@@ -909,6 +942,7 @@
       el.classList.add('dpanel'); els.push([el, name]);
       const grip = document.createElement('div'); grip.className = 'pgrip';
       grip.innerHTML = `<span class="drag" title="Drag to move ${name}" aria-label="Move ${name}">\u2630</span>` +
+        `<button type="button" class="quiet ori" title="Lay ${name} flat or stand it up" aria-label="Turn ${name} horizontal or vertical">\u21C5</button>` +
         `<button type="button" class="quiet sz" title="Make ${name} resizable" aria-label="Resize ${name}">\u2922</button>` +
         `<button type="button" class="quiet cl" title="Close ${name}" aria-label="Close ${name}">\u2715</button>`;
       el.prepend(grip);
@@ -937,6 +971,11 @@
         const r = el.getBoundingClientRect();
         if (r.width > 20 && (Math.abs(r.width - s.w) > 2 || Math.abs(r.height - s.h) > 2)) { s.w = Math.round(r.width); s.h = Math.round(r.height); store(); }
       }).observe(el);
+      grip.querySelector('.ori').addEventListener('click', () => {      // horizontal <-> vertical
+        if ($('#ePanelLock').checked) return;
+        const s = saved[name] = Object.assign(saved[name] || {}, {}); s.vert = !s.vert; store(); apply(el, name);
+        SF.toast(name + (s.vert ? ' now stands up (vertical).' : ' now lies flat (horizontal).'));
+      });
       grip.querySelector('.cl').addEventListener('click', () => {
         if ($('#ePanelLock').checked) return;
         saved[name] = Object.assign(saved[name] || {}, { closed: true }); store(); apply(el, name); fillClosed();
@@ -949,6 +988,10 @@
     try { $('#ePanelLock').checked = localStorage.getItem('sf.panels.lock') === '1'; } catch (e) { /* ignore */ }
     $('#ePanelLock').addEventListener('change', () => { try { localStorage.setItem('sf.panels.lock', $('#ePanelLock').checked ? '1' : '0'); } catch (e) { /* ignore */ } lock(); });
     lock();
+    const borders = v => { document.documentElement.dataset.borders = v; };
+    let bv = 'subtle'; try { bv = localStorage.getItem('sf.borders') || 'subtle'; } catch (e) { /* ignore */ }
+    $('#ePanelBorder').value = bv; borders(bv);
+    $('#ePanelBorder').addEventListener('change', e => { borders(e.target.value); try { localStorage.setItem('sf.borders', e.target.value); } catch (er) { /* ignore */ } });
     $('#ePanelShow').addEventListener('change', e => {
       const n = e.target.value; if (!n) return;
       saved[n] = Object.assign(saved[n] || {}, { closed: false }); store(); els.forEach(([el, nm]) => apply(el, nm)); fillClosed();
@@ -1056,7 +1099,7 @@
     draw(); seek(now); drawSeq();
     try {
       const { videos } = await SF.api('/api/videos');
-      knownVideos = videos; drawLib();
+      knownVideos = (await SF.api('/api/media_used')).videos; drawLib();     // Media tab = this work only
       $('#eKnown').innerHTML = '<option value="">Add a video found on this PC...</option>' + videos.map(v => `<option value="${esc(v.path)}">${esc(v.name)}</option>`).join('');
     } catch (e) { /* not important */ }
   }

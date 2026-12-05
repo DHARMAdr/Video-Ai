@@ -17,6 +17,7 @@ HOW TO IMPROVE:
 """
 
 import json
+import re
 from pathlib import Path
 
 from . import editor, ingest
@@ -24,15 +25,26 @@ from . import editor, ingest
 ORDERS = ("made", "best")
 
 
+def _pick(entries: list, numbers) -> list:
+    """Keep only the shots whose 1-based numbers are in `numbers` (None = keep every shot).
+
+    WHY: the Clips tab lets you tick some shots (for example 1 to 5 of 20) and combine just those.
+    HOW: numbers are the same 1-based numbers shown on the cards; unknown numbers are ignored."""
+    if not numbers:
+        return list(entries)
+    wanted = {int(n) for n in numbers if str(n).lstrip("-").isdigit()}
+    return [e for i, e in enumerate(entries, 1) if i in wanted]
+
+
 def build_timeline(project_dir: Path, order: str = "made", transition: str = "none",
-                   aspect: str = "9:16", resolution: int = 1080) -> dict:
+                   aspect: str = "9:16", resolution: int = 1080, numbers=None) -> dict:
     """An editor timeline made of every finished clip of the project."""
     project_dir = Path(project_dir)
     try:
         entries = json.loads((project_dir / "shorts.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         entries = []
-    items = [(e, project_dir / "clips" / e["file"]) for e in entries]
+    items = [(e, project_dir / "clips" / e["file"]) for e in _pick(entries, numbers)]
     items = [(e, p) for e, p in items if p.is_file()]
     if not items:
         raise ValueError("This project has no clips to combine.")
@@ -57,7 +69,7 @@ STRIP = "_strip"
 
 
 def build_source_timeline(project_dir: Path, aspect: str = "9:16", resolution: int = 1080, fit: str = "crop",
-                          transition: str = "none") -> dict:
+                          transition: str = "none", numbers=None) -> dict:
     """A timeline that cuts every short straight from the ORIGINAL video (not from the finished clips).
 
     WHY: a finished short is already cropped to one shape. Re-framing THAT file again would throw away
@@ -73,7 +85,7 @@ def build_source_timeline(project_dir: Path, aspect: str = "9:16", resolution: i
         raise ValueError("The original video is not on this PC any more, so the shorts cannot be "
                          "cut again from it. Use 'keep captions' (it joins the finished shorts).")
     segments = [{"source": str(source), "start": float(e["start"]), "end": float(e["end"])}
-                for e in entries if float(e.get("end", 0)) > float(e.get("start", 0))]
+                for e in _pick(entries, numbers) if float(e.get("end", 0)) > float(e.get("start", 0))]
     if not segments:
         raise ValueError("This project has no clips to combine.")
     transition = transition if transition in editor.TRANSITIONS else "none"
@@ -83,26 +95,80 @@ def build_source_timeline(project_dir: Path, aspect: str = "9:16", resolution: i
 
 
 def make_strip(project_dir: Path, aspect: str = "9:16", resolution: int = 1080, fit: str = "crop",
-               transition: str = "none", from_source: bool = True, log=print) -> dict:
+               transition: str = "none", from_source: bool = True, log=print, numbers=None,
+               name: str = "") -> dict:
     """Join all shorts of a project into one video INSIDE the project (below the shorts in the window).
 
     The timeline is saved next to it, so 'Send to editor' can open it for more editing.
     """
     project_dir = Path(project_dir)
     if from_source:
-        timeline = build_source_timeline(project_dir, aspect, resolution, fit, transition)
+        timeline = build_source_timeline(project_dir, aspect, resolution, fit, transition, numbers)
     else:
-        timeline = build_timeline(project_dir, "made", transition, aspect, resolution)
+        timeline = build_timeline(project_dir, "made", transition, aspect, resolution, numbers)
         timeline["fit"] = fit if fit in editor.FITS else "crop"
-    folder = project_dir / STRIP
-    folder.mkdir(exist_ok=True)
+    if numbers:                                  # a chosen group: its own folder, so "All shots" stays as it is
+        cid = "c" + str(int(__import__("time").time() * 1000))
+        folder = project_dir / COMBINED / cid
+        folder.mkdir(parents=True, exist_ok=True)
+    else:
+        cid = ""
+        folder = project_dir / STRIP
+        folder.mkdir(exist_ok=True)
     seconds = editor.render(timeline, folder / "strip.mp4", log=log)
     info = {"aspect": timeline["aspect"], "resolution": resolution, "fit": timeline["fit"],
             "from_source": from_source, "seconds": round(seconds, 2), "pieces": len(timeline["segments"]),
             "made": __import__("time").time()}
+    if cid:
+        info.update({"id": cid, "numbers": sorted({int(n) for n in numbers}),
+                     "name": (name or "").strip()[:60] or "Shots " + _range_text(numbers)})
     (folder / "timeline.json").write_text(json.dumps(timeline, indent=1), encoding="utf-8")
     (folder / "info.json").write_text(json.dumps(info), encoding="utf-8")
     return info
+
+
+COMBINED = "_combined"
+
+
+def _range_text(numbers) -> str:
+    """[1,2,3,5] -> '1-3, 5' (short, readable name for a chosen group)."""
+    nums = sorted({int(n) for n in numbers})
+    parts, i = [], 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        parts.append(str(nums[i]) if i == j else f"{nums[i]}-{nums[j]}")
+        i = j + 1
+    return ", ".join(parts)
+
+
+def _combined_folder(project_dir: Path, cid: str) -> Path:
+    if not re.fullmatch(r"c\d{6,16}", str(cid or "")):
+        raise ValueError("Unknown combined video.")
+    return Path(project_dir) / COMBINED / cid
+
+
+def list_combined(project_dir: Path) -> list:
+    """Every combined video made from a chosen group of shots (newest first)."""
+    base, found = Path(project_dir) / COMBINED, []
+    for folder in (base.iterdir() if base.is_dir() else []):
+        try:
+            info = json.loads((folder / "info.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (folder / "strip.mp4").is_file():
+            info["id"] = folder.name
+            found.append(info)
+    return sorted(found, key=lambda i: -float(i.get("made", 0)))
+
+
+def delete_combined(project_dir: Path, cid: str) -> None:
+    """Remove one combined video (the shots themselves are never touched)."""
+    import shutil
+    folder = _combined_folder(project_dir, cid)
+    if folder.is_dir():
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def read_strip(project_dir: Path):
@@ -115,14 +181,17 @@ def read_strip(project_dir: Path):
     return info if (folder / "strip.mp4").is_file() else None
 
 
-def strip_to_editor(project_dir: Path, out_dir: Path) -> dict:
+def strip_to_editor(project_dir: Path, out_dir: Path, cid: str = "") -> dict:
     """Put the strip's timeline in the editor in a NEW sequence (your other sequences stay as they are)."""
     from . import sequences
     try:
-        timeline = json.loads((Path(project_dir) / STRIP / "timeline.json").read_text(encoding="utf-8"))
+        folder = _combined_folder(project_dir, cid) if cid else Path(project_dir) / STRIP
+        timeline = json.loads((folder / "timeline.json").read_text(encoding="utf-8"))
+        label = json.loads((folder / "info.json").read_text(encoding="utf-8")).get("name") if cid else ""
     except (OSError, ValueError):
         raise ValueError("Make the combined video first.")
-    sequences.add_sequence(out_dir, f"All shots - {Path(project_dir).name.replace('_', ' ')}", timeline)
+    sequences.add_sequence(out_dir, (f"{label} - " if label else "All shots - ")
+                           + Path(project_dir).name.replace('_', ' '), timeline)
     return timeline
 
 

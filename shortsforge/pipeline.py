@@ -308,6 +308,7 @@ def run_game(source: str, game: str = "valorant", out_root: str = "output", coun
                  "hashtags": highlights.hashtags_for(play, game)}
         # a numbered, catchy upload title + description + tags that is different for every shot
         from . import titlegen
+        entry["title"] = titlegen.headline(entry, titlegen.project_number(out_root, project.name), n)
         entry["post"] = titlegen.make_post(entry, titlegen.project_number(out_root, project.name), n,
                                            project.name, game)
         entry["hashtags"] = entry["post"]["hashtags"]
@@ -462,6 +463,9 @@ def rerender(project_dir, index: int, start: float, end: float, title=None, log=
     log(f"Exporting {entry['file']} again ({start:.1f}s to {end:.1f}s) ...")
     _render_short(meta, info, load_profile(), project, entry, start, end, title)
     entry.update({"start": round(start, 2), "end": round(end, 2), "title": title})
+    entry.pop("title_stale", None)                       # the video now shows this title
+    if isinstance(entry.get("post"), dict) and entry["post"].get("code"):
+        entry["post"]["title"] = f"{entry['post']['code']} {title}"[:96]   # upload title follows the headline
     (project / "shorts.json").write_text(json.dumps(shorts, indent=1), encoding="utf-8")
     log("Done.")
     return entry

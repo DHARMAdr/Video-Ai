@@ -269,6 +269,23 @@ A bugs (1,2,6,9) -> B shots (3,4,5,7) -> C jobs (8,12,14,20,21) -> D editor (10,
 ### D. Honest limits for this version
 Real multi-row drag between tracks is built as numbered timelines with copy/move buttons (drag is a later step); Real-ESRGAN and plugins stay pending; resume after power-off restarts the unfinished file, it cannot continue in the middle of one ffmpeg run.
 
+## Part 2d. Plan v0.18 (from the user's note of 2026-12-04, with the NovaCut mockup and icon atlas)
+
+### A. Items, how each was done
+1. **Clip titles**: `titlegen.headline()` makes "Triple Kill 1.07 - 3 Dec" (kill words + project number.shot number + date, max 48 chars) for new shots and for old generic ones ("Kill 1", "Double Kill") on "Regenerate". ONE save path: `/api/clip_title` -> `titlegen.set_title()` (cleans spaces, max 80, updates `post.title`, marks `title_stale`) and the page shows the server's answer in the card heading, the clip bar tooltip and the post box. "Export again" burns the new title into the video.
+2. **Tick shots**: each card has a checkbox (and a number badge); the bar offers "1-5, 8" range ticking, Tick all/Clear, shape, **Combine ticked** (`/api/strip_build` with `numbers`, stored in `_combined/<id>/` so the "All shots" video is untouched), **Send ticked to editor** (`/api/shots_editor`, new sequence), **Save ticked to PC** (`/api/save` with `numbers`). Page has two sections: *Created shots* (collapsible with a fold button) and *Combined shots* (each combined video: Send to editor, Save/Download, Delete).
+3. **Previews side by side**: `.stages` flex row (scrolls sideways when narrow); the second preview is as tall as the main one; checkbox "Show only one preview" hides the second picture only (export still makes both), remembered.
+4. **Panels**: a vertical/horizontal button on every panel grip (saved with the layout); "Soft / Normal / No borders" selector (soft is default).
+5. **Icons/alignment**: root causes found by measuring in a real browser: voice.js drew a mic AND icons.js added a second one; icon buttons were not flex-centred; the accent token used by the tabs did not exist. Sidebar icons now all come from the one Lucide set.
+6. **Timelines in a sequence**: all timelines are shown as stacked rows (click a row to edit it) under the tab row; "Take a part ... put it in [timeline]" copies or moves a from-to range (`sequences.move_to_timeline`, splits pieces at the edges). Dragging a piece with the mouse between rows is NOT built (use the range boxes or "Use selected piece").
+7. **Whole-app look**: new default look **Nova** (tokens from the NovaCut mockup) and a shared flat frame for every look except the old Studio: app bar (name, screen, project, status, Export in the editor, Settings, dark/light), sidebar with icons, Settings -> Look gets Sidebar (icons and names / icons only) and Top bar (show / hide). Not copied from NovaCut: the menu bar, inspector, 60-icon atlas shortcuts (we kept our own shortcut list).
+8. **Media tab**: after Transitions; Looks opens first; lists only videos used in your sequences that still exist (`sequences.used_media`), with a thumbnail (`/api/thumb`, cached in `_thumbs`) and a name of at most 15 characters, full name on hover.
+9. **Ask AI / spelling**: `app/fuzzy.py` - only when the original message is not understood, polite words are stripped and misspelled command words fixed ("opn the editr" -> "open the editor"); the reply says how it was read. Right-click in any text box gives spelling suggestions (`/api/spell`, `pyspellchecker`), plus cut/copy/paste/select all.
+10. **Portable zip error** (`Failed to resolve Python.Runtime.Loader.Initialize`): files of an unzipped download carry Windows' "from the internet" tag. Fixes: the app removes the tag from its own DLLs at start (`app/winfix.py`), `Start-ShortsForge.bat` unblocks everything first, the window failing falls back to the browser, and the build now tags a copy of the portable folder and checks both ways. **Unconfirmed on a real PC until you try it.**
+
+### B. Honest limits for this version
+Windows window, microphone and real portable run are untested by me; wavy red underlines while typing are not drawn (right-click only); no drag of pieces between timeline rows; NovaCut's menu bar/inspector not added.
+
 ## Part 3. User guide
 
 ### Install or update
@@ -367,6 +384,14 @@ The editor timeline shows film strips and sound waves.
 - **Command bar / Ask box**: the arrow at the end collapses them to a round microphone that still works.
 - **Settings**: Look (Midnight, Graphite, OLED, High Contrast and the older ones), accent colour, spacing, interface size, big scroll bars, **App icon** (your own picture), **Storage** (clear temporary files; exported videos are never touched).
 - **Forge** (works offline for these): "new timeline", "copy this timeline", "go to timeline 2", "regenerate titles", "clear cache", "what have you learned". Deleting all shots needs a clear yes.
+
+### What is new in v0.18 (how to use it)
+- **Clips**: tick shots with the box on each card (or type 1-5, 8 and press Tick). Then Combine ticked / Send ticked to editor / Save ticked to PC. Combined videos appear under "Combined shots"; fold "Created shots" with its arrow to focus on them. Edit a title and press Tab: it updates everywhere.
+- **Editor**: two outputs show side by side (tick "Show only one preview" to hide the second); each panel has a up-down arrow button for horizontal / vertical; choose Soft / Normal / No borders; Timelines are listed as rows, and "Take a part ... put it in" copies or moves a from-to range.
+- **Media tab**: Looks opens first; Media (after Transitions) shows only videos from your sequences.
+- **Look**: Settings -> Look: Nova is the default (the old raised look is "Studio"); Sidebar = icons only, Top bar = hide.
+- **Ask Forge**: write normally ("could you please trim clip 2 from 2 to 6"); typos are fixed when possible. Right-click a word in a text box for spelling.
+- **Portable zip**: unzip everything, double-click `Start-ShortsForge.bat`. The installer is the easy way.
 
 ### Assistant
 **Setting up the assistant (Settings, bottom-left on PC, gear icon on phone)**
@@ -625,6 +650,10 @@ Newer parts: `topics.py` (topic changes), `follow.py` (moving crop), `find/` (fi
 | `packaging/build_windows.bat` | NEW: build the app on your own PC |
 | `packaging/installer.iss` | NEW: Inno Setup script for Setup.exe |
 | `.github/workflows/build-windows.yml` | NEW: GitHub builds the Windows app for you |
+| `shortsforge/app/fuzzy.py` | NEW v0.18: typo / polite-wording help for commands, spell check words |
+| `shortsforge/app/winfix.py` | NEW v0.18: removes the Windows "downloaded" tag so the portable zip starts |
+| `packaging/Start-ShortsForge.bat`, `PORTABLE-README.txt` | NEW v0.18: launcher for the portable zip |
+| `tests/test_v018_clips.py`, `_editor.py`, `_winfix.py` | NEW v0.18 tests |
 | `requirements-app.txt`, `requirements-build.txt` | NEW: packages inside / tools for building |
 | `tests/test_app.py` | NEW: tests for the window's server |
 | `tests/test_core.py` | Automatic tests |
@@ -947,6 +976,10 @@ NOT done / honest limits: the Windows window, window icon (`WM_SETICON`), Pause 
 microphone are untested by me; the installed .exe icon can only change by rebuilding (Settings changes the window and a
 shortcut); the "approved shots" log does not yet change scoring; panels move with a grip rather than docking to a grid;
 Real-ESRGAN, approved plugins, web how-to research stay pending.
+
+**v0.17.1 (2026-12-04)**: build fixes - Pillow packaged, ffmpeg pipe decoding made safe, slow-runner test timeout raised to 600 s; first green build.
+
+**v0.18.0 (2026-12-05)** - the 9-item note plus the portable fix, see Part 2d for each item and its honest limits. New files: `app/fuzzy.py`, `app/winfix.py`, `packaging/Start-ShortsForge.bat`, `packaging/PORTABLE-README.txt`, three `test_v018_*` files. New routes: `/api/clip_title`, `/api/shots_editor`, `/api/combined_delete`, `/api/save_combined`, `/api/media_used`, `/api/thumb`, `/api/spell`, seq action `tl_move`. Bugs found while testing: `voice.js` had a syntax error (a comment swallowed the rest of a line) so the mic buttons never worked; a second mic icon was drawn; undefined accent colour made selected tabs unreadable. Browser mock `mock18.py` (35 checks) passes.
 
 *(Add a new line here every time something changes.)*
 

@@ -59,13 +59,19 @@ def _selftest(state, url: str) -> int:
 
     check("version", True, __version__)
     for module, required in (("numpy", True), ("faster_whisper", True), ("yt_dlp", True),
-                             ("PIL", True), ("cv2", False), ("webview", False)):
+                             ("PIL", True), ("spellchecker", True), ("cv2", False), ("webview", False)):
         try:
             __import__(module)
             check(f"import {module}", True, required=required)
         except Exception as exc:                                   # noqa: BLE001
             check(f"import {module}", False, f"({exc})", required=required)
 
+    if sys.platform == "win32" and paths.is_frozen():      # the window part (pythonnet) must load inside the package
+        try:
+            import clr  # noqa: F401
+            check("window part (pythonnet) loads", True)
+        except Exception as exc:                           # noqa: BLE001
+            check("window part (pythonnet) loads", False, f"({exc})")
     ffmpeg = shutil.which("ffmpeg")
     check("ffmpeg found", ffmpeg is not None, ffmpeg or "")
     if ffmpeg:
@@ -152,6 +158,11 @@ def _selftest(state, url: str) -> int:
 def main(argv=None) -> int:
     multiprocessing.freeze_support()          # needed by some packaged libraries
     paths.setup_environment()
+    try:                                       # portable zip: remove Windows' "downloaded from the internet" tag first
+        from . import winfix
+        winfix.unblock_app_files()
+    except Exception:                          # noqa: BLE001
+        pass
 
     parser = argparse.ArgumentParser(prog="ShortsForge")
     parser.add_argument("--selftest", action="store_true", help="check the build and exit")
@@ -227,8 +238,12 @@ def main(argv=None) -> int:
 
     if window is not None:
         import webview
-        webview.start()                       # blocks until the window is closed
-    else:
+        try:
+            webview.start()                   # blocks until the window is closed
+        except Exception as exc:              # noqa: BLE001  (e.g. the .NET window part cannot load)
+            print(f"The app window could not start ({exc}). Opening your web browser instead.", flush=True)
+            window = None                     # the browser branch below opens the page and keeps running
+    if window is None:
         if not args.no_open:
             try:
                 webbrowser.open(url)

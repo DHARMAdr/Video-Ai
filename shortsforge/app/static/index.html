@@ -364,11 +364,16 @@
   .panelbar { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
   .seqtabs { display: flex; gap: 4px; flex-wrap: wrap; }
   .seqtabs button { border-radius: 8px 8px 0 0; padding: 4px 12px; }
-  .seqtabs button[aria-selected=true] { background: var(--accent); color: #fff; font-weight: 600; }
+  .seqtabs button[aria-selected=true] { background: var(--leader); color: #fff; font-weight: 600; }
   .outs { border: 1px solid var(--rule); border-radius: 8px; padding: 6px 10px; display: grid; gap: 6px; }
   .outs label { display: inline-flex; gap: 4px; align-items: center; }
-  .estage2 { margin-top: 6px; display: grid; justify-items: start; gap: 2px; }
-  .estage2 canvas { height: 150px; border: 1px solid var(--rule); border-radius: 6px; background: #000; }
+  /* Two previews (for example 16:9 and 9:16) sit SIDE BY SIDE; when the panel is too narrow it scrolls sideways. */
+  .stages { display: flex; flex-wrap: nowrap; gap: 12px; align-items: flex-start; justify-content: center; overflow-x: auto; max-width: 100%; padding-bottom: 4px; }
+  .stages > .estage { flex: 0 1 auto; margin: 0 0 8px; min-width: 120px; }
+  .estage2 { flex: 0 0 auto; display: grid; justify-items: center; gap: 4px; max-width: 46%; }
+  .estage2[hidden] { display: none; }
+  .estage2 canvas { height: var(--stageh, 150px); max-width: 100%; border: 1px solid var(--rule); border-radius: 6px; background: #000; }
+  .stagebar { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin-bottom: 6px; }
 
   /* ---------- v0.16: application looks (themes) ----------
      WHY: dark/light only changes colours. A "look" also changes the SHAPE of things: corners, borders,
@@ -545,26 +550,176 @@
            box-shadow: 0 10px 22px rgba(0,0,0,.4); }
   #sfTip[hidden] { display: none; }
   #sfTip kbd { font: 600 11.5px/1 ui-monospace, Consolas, monospace; background: #2b3438; border: 1px solid #4a565b; border-bottom-width: 2px; border-radius: 4px; padding: 3px 5px; white-space: nowrap; }
+
+  /* Clips tab: ticking shots and the two sections */
+  .cliphead{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .cliphead .f-heading{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pick{display:inline-flex;align-items:center;gap:6px;cursor:pointer;flex:none}
+  .pick .num{font-weight:700;min-width:1.6em;text-align:center;border-radius:999px;background:var(--panel2,#222);padding:1px 6px;font-size:12px}
+  .clip.picked{outline:2px solid var(--accent,#9582ff);outline-offset:-2px}
+  .pickbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;position:sticky;top:0;z-index:5;margin:10px 0}
+  .pickrange{display:inline-flex;gap:4px}
+  details.section>summary{cursor:pointer;padding:8px 0;list-style:none}
+  details.section>summary::before{content:"\25B8";display:inline-block;width:1.2em;transition:transform .15s}
+  details.section[open]>summary::before{transform:rotate(90deg)}
+  .sectiontitle{margin:18px 0 8px}
+  .combined video{max-width:100%;max-height:360px}
+
+  /* Panel orientation: a toolbar can lie flat (horizontal) or stand up (vertical) */
+  .dpanel.vert { flex-direction: column; align-items: stretch; width: max-content; max-width: 260px; max-height: 70vh; overflow: auto; }
+  .dpanel.vert .seqtabs, .dpanel.vert .libtabs { flex-direction: column; }
+  .dpanel.vert .sep { width: auto; height: 1px; margin: 4px 0; }
+  .dpanel.vert.elib { display: grid; grid-template-columns: auto minmax(0, 1fr); width: 100%; max-width: none; align-items: start; }
+  .dpanel.vert.elib .libtabs { grid-column: 1; }
+  .dpanel.vert.elib .libgrid { grid-column: 2; grid-row: 1; }
+  .pgrip .ori { padding: 0 5px; }
+  /* Panel borders: Subtle (default, almost see-through), Normal, or None */
+  html[data-borders="subtle"] .elib, html[data-borders="subtle"] .etools, html[data-borders="subtle"] .seqbar, html[data-borders="subtle"] .eside,
+  html[data-borders="subtle"] .dpanel, html[data-borders="subtle"] .pgrip { border-color: color-mix(in srgb, var(--rule) 38%, transparent); box-shadow: none; }
+  html[data-borders="none"] .elib, html[data-borders="none"] .etools, html[data-borders="none"] .seqbar, html[data-borders="none"] .eside,
+  html[data-borders="none"] .dpanel { border-color: transparent; box-shadow: none; }
+
+  .chip.thumbchip { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; padding: 3px; min-width: 76px; }
+  .chip.thumbchip img { width: 64px; height: 36px; object-fit: cover; border-radius: 4px; background: #000; }
+  .chip.thumbchip span { font-size: 11px; white-space: nowrap; }
+
+  /* All timelines of a sequence, stacked: Timeline 2 sits directly under Timeline 1 */
+  .tlstack { display: grid; gap: 3px; margin: 6px 0; }
+  .tlrow2 { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; align-items: center; cursor: pointer; padding: 3px 6px; border-radius: 8px; border: 1px solid transparent; }
+  .tlrow2[aria-current=true] { border-color: var(--leader); background: color-mix(in srgb, var(--leader) 12%, transparent); }
+  .tlrow2 .nm { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tlrow2 .trk { position: relative; height: 16px; background: color-mix(in srgb, var(--rule) 30%, transparent); border-radius: 4px; overflow: hidden; }
+  .tlrow2 .trk i { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; background: var(--leader); opacity: .75; }
+
+  /* Icons: every icon button centres its picture; icon + text buttons put them side by side */
+  button[data-icon], button.mic, button.fold { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+  button.mic, button.fold { padding: 0; flex: none; }
+  .dock .mic, .composer .mic { width: 40px; min-width: 40px; height: 40px; border-radius: 50%; }
+  button.fold { width: 40px; min-width: 40px; height: 40px; border-radius: 12px; }
+  button.mic svg.i, button.fold svg.i { width: 20px; height: 20px; flex: none; display: block; }
+  .dock form, .composer { align-items: center; }
+
+  /* =====================================================================================
+     NOVA chrome (v0.18): one flat, modern frame for every look except the old "Studio".
+     WHY: changing the look used to change colours only; the title bar, sidebar, tabs and icons stayed old.
+     HOW: this block uses ONLY colour tokens (--panel, --ink, --rule, --leader ...), so each look
+          supplies its colours and this block supplies the shapes. The top .appbar exists only here.
+     HOW TO IMPROVE: add a real menu bar (File / Edit / View ...) to the appbar, like NovaCut.
+     ===================================================================================== */
+  .appbar { display: none; }
+  html[data-look="nova"]:root { --bench: #080b11; --panel: #101620; --ink: #e8ecf4; --muted: #8b94a8; --rule: #232c3b; --field: #0b1018;
+    --leader: #9582ff; --leader-hi: #b0a2ff; --on-leader: #0b0e14; --kill: #ff6b81; --warn: #3a3213; --warn-line: #b6962a; --err: #3d1d24; --flash: #2a2650; }
+  html[data-look="nova"][data-theme="light"]:root { --bench: #eef0f6; --panel: #ffffff; --ink: #1a2030; --muted: #5d667b; --rule: #d8dce8; --field: #f7f8fc;
+    --leader: #6a56f5; --leader-hi: #8272ff; --on-leader: #ffffff; --kill: #d93a55; --warn: #fbf0c8; --err: #fbdde2; --flash: #e8e4ff; }
+  html:not([data-look="studio"]) { --r: 12px; --r-sm: 8px; }
+  html:not([data-look="studio"]) .shell { grid-template-rows: auto minmax(0, 1fr); }
+  html:not([data-look="studio"]) .shell > .rail { grid-row: 2; }
+  html:not([data-look="studio"]) .shell > .stage { grid-row: 2; }
+  html:not([data-look="studio"]) .appbar { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; gap: 18px; height: 46px; padding: 0 14px;
+    background: var(--panel); border-bottom: 1px solid color-mix(in srgb, var(--rule) 70%, transparent); }
+  .ab-brand { display: flex; align-items: center; gap: 9px; min-width: 196px; }
+  .ab-brand b { font-size: 15px; letter-spacing: .01em; }
+  .ab-brand .logo { width: 22px; height: 22px; border-radius: 7px; background: linear-gradient(135deg, var(--leader), color-mix(in srgb, var(--leader) 40%, #53d9d0)); }
+  .ab-where { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-width: 0; flex: 1; }
+  .ab-where #abView { color: var(--ink); font-weight: 600; }
+  .ab-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ab-status { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--rule); color: var(--muted); }
+  .ab-status.busy { color: var(--leader); border-color: color-mix(in srgb, var(--leader) 55%, transparent); }
+  .ab-actions { display: flex; gap: 6px; align-items: center; }
+  .ab-actions button { height: 32px; min-width: 32px; padding: 0 10px; }
+  .ab-actions button:not(:has(span)):empty { padding: 0; }
+  html:not([data-look="studio"]) .rail { background: var(--panel); background-image: none; box-shadow: none; padding: 12px 10px; gap: 14px;
+    border-right: 1px solid color-mix(in srgb, var(--rule) 70%, transparent); }
+  html:not([data-look="studio"]) .rail .brand { display: none; }          /* the app bar shows the name now */
+  html:not([data-look="studio"]) .tab { height: 40px; border-radius: var(--r-sm); font-weight: 500; color: var(--muted); background: transparent; box-shadow: none; border: 0; gap: 11px; }
+  html:not([data-look="studio"]) .tab svg.i { width: 19px; height: 19px; }
+  html:not([data-look="studio"]) .tab:hover:not([aria-current="page"]) { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+  html:not([data-look="studio"]) .tab[aria-current="page"], html:not([data-look="studio"]) .tab[aria-current="page"]:hover {
+    background: color-mix(in srgb, var(--leader) 17%, transparent); color: var(--leader); box-shadow: inset 3px 0 0 var(--leader); }
+  html:not([data-look="studio"]) .railfoot button { height: 36px; border-radius: var(--r-sm); color: var(--muted); font-weight: 500; background: transparent; box-shadow: none; display: flex; align-items: center; gap: 11px; padding: 0 12px; }
+  html:not([data-look="studio"]) .railfoot button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+  html:not([data-look="studio"]) button { height: 36px; border-radius: var(--r-sm); font-weight: 500; background: var(--panel); border: 1px solid var(--rule); box-shadow: none; background-image: none; }
+  html:not([data-look="studio"]) button:hover:not(:disabled) { background: color-mix(in srgb, var(--panel) 82%, var(--ink)); }
+  html:not([data-look="studio"]) button.primary { background: var(--leader); color: var(--on-leader); border-color: transparent; font-weight: 600; }
+  html:not([data-look="studio"]) button.primary:hover:not(:disabled) { background: var(--leader-hi); }
+  html:not([data-look="studio"]) button.quiet { background: transparent; }
+  html:not([data-look="studio"]) .card, html:not([data-look="studio"]) .clip, html:not([data-look="studio"]) .tl, html:not([data-look="studio"]) .welcome,
+  html:not([data-look="studio"]) .elib, html:not([data-look="studio"]) .etools, html:not([data-look="studio"]) .eside { border-radius: var(--r); box-shadow: none; background-image: none; }
+  html:not([data-look="studio"]) input, html:not([data-look="studio"]) select, html:not([data-look="studio"]) textarea { border-radius: var(--r-sm); background: var(--field); border: 1px solid var(--rule); box-shadow: none; }
+  html:not([data-look="studio"]) .dock form { border-radius: 16px; border-color: var(--rule); box-shadow: 0 10px 30px -12px rgba(0,0,0,.5); }
+  html:not([data-look="studio"]) .dock .reply, html:not([data-look="studio"]) .dock .hist { border-radius: var(--r); box-shadow: none; }
+  /* tabs inside the editor and the sequence bars: a quiet pill, the chosen one tinted with the accent */
+  html:not([data-look="studio"]) .seqtabs button, html:not([data-look="studio"]) .libtabs button { border-radius: var(--r-sm); background: transparent; border: 1px solid transparent; color: var(--muted); box-shadow: none; }
+  html:not([data-look="studio"]) .seqtabs button:hover, html:not([data-look="studio"]) .libtabs button:hover { color: var(--ink); }
+  html:not([data-look="studio"]) .seqtabs button[aria-selected=true], html:not([data-look="studio"]) .libtabs button[aria-selected="true"] {
+    background: color-mix(in srgb, var(--leader) 18%, transparent); color: var(--leader); border-color: color-mix(in srgb, var(--leader) 45%, transparent); font-weight: 600; box-shadow: none; }
+  html:not([data-look="studio"]) .chip { border-radius: var(--r-sm); box-shadow: none; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  html:not([data-look="studio"]) .estage { border-radius: var(--r); box-shadow: none; padding: 0; border: 1px solid var(--rule); }
+  html:not([data-look="studio"]) h1 { font-size: 24px; letter-spacing: -.01em; }
+  html:not([data-look="studio"]) .jobstrip { border-bottom-color: var(--rule); }
+  /* sidebar choices from Settings > Look: icons only (a slim 64px rail, like NovaCut) and hide the app bar */
+  html[data-rail="icons"] .shell { grid-template-columns: 64px minmax(0, 1fr); }
+  html[data-rail="icons"] .rail { padding: 12px 8px; align-items: center; }
+  html[data-rail="icons"] .rail .tab, html[data-rail="icons"] .rail .railfoot button { font-size: 0; justify-content: center; padding: 0; width: 44px; gap: 0; }
+  html[data-rail="icons"] .rail .tab .badge { position: absolute; top: 6px; right: 6px; margin: 0; }
+  html[data-rail="icons"] .rail .tab { position: relative; }
+  #eKnown { min-width: 190px; }
+  html[data-bar="off"] .appbar { display: none !important; }
+  html[data-bar="off"] .shell { grid-template-rows: minmax(0, 1fr); }
+  html[data-bar="off"] .shell > .rail, html[data-bar="off"] .shell > .stage { grid-row: 1; }
+  @media (max-width: 860px) { html:not([data-look="studio"]) .appbar { display: none; } }
+  html:not([data-look="studio"]) button.mic, html:not([data-look="studio"]) button.fold { height: 40px; }
+  @media (min-width: 861px) { html[data-rail="icons"] .dock { left: 84px; } }
+  html:not([data-look="studio"]) .tab, html:not([data-look="studio"]) .railfoot button { justify-content: flex-start; }
+  html[data-rail="icons"] .rail .tab, html[data-rail="icons"] .rail .railfoot button { justify-content: center; }
+  html:not([data-look="studio"]) .seg { border-color: var(--rule); border-radius: var(--r-sm); }
+  html:not([data-look="studio"]) .seg label + label { border-left-color: var(--rule); }
+  html:not([data-look="studio"]) .seg label:has(input:checked) { background: color-mix(in srgb, var(--leader) 20%, transparent); color: var(--leader); }
+  html:not([data-look="studio"]) .tab .tabname { flex: 1; text-align: left; }
+
+  #spellMenu { position: fixed; z-index: 100; min-width: 160px; background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 4px; box-shadow: 0 12px 30px -10px rgba(0,0,0,.5); display: grid; }
+  #spellMenu[hidden] { display: none; }
+  #spellMenu button { border: 0; background: transparent; text-align: left; height: 30px; border-radius: 6px; padding: 0 10px; font-weight: 500; }
+  #spellMenu button:hover { background: color-mix(in srgb, var(--leader) 18%, transparent); }
+  #spellMenu hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; width: 100%; }
+  #spellMenu .hint { padding: 4px 10px; margin: 0; }
+  .pickbar select { width: auto; min-width: 150px; }
+  .pickbar input[type=text] { width: 9em; }
+  details.section > summary { display: flex; align-items: baseline; gap: 6px; }
+  details.section > summary::before { flex: none; }
+  #results .head .row, #results .actions { flex-wrap: wrap; }
 </style>
 </head>
 <body>
 <div class="shell">
 
+  <!-- ===== app bar (PC): brand, where you are, what is running, quick buttons ===== -->
+  <header class="appbar" id="appbar">
+    <div class="ab-brand"><span class="logo" aria-hidden="true"></span><b>ShortsForge</b></div>
+    <div class="ab-where"><span id="abView">Create</span><span class="ab-sep">/</span><span id="abProject" class="ab-project">No project open</span></div>
+    <span class="ab-status" id="abStatus" role="status">Ready</span>
+    <div class="ab-actions">
+      <button type="button" class="quiet" id="abExport" data-icon="download" hidden>Export</button>
+      <button type="button" class="quiet open-settings" data-icon="settings" aria-label="Settings" title="Settings"></button>
+      <button type="button" class="quiet toggle-theme" data-icon="sun-moon" aria-label="Dark or light" title="Dark / light"></button>
+    </div>
+  </header>
+
   <!-- ===== side rail (PC) ===== -->
   <aside class="rail">
     <div class="brand"><b>ShortsForge</b><span id="version"></span></div>
     <nav class="tabs" aria-label="Main">
-      <button class="tab" data-view="create" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v14H4zM9 5v14M15 5v14M4 10h5M15 10h5M4 14h5M15 14h5"/></svg>Create</button>
-      <button class="tab" data-view="clips" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17h2"/></svg>Clips</button>
-      <button class="tab" data-view="find" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/></svg>Find</button>
-      <button class="tab" data-view="editor" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 4a3 3 0 100 6 3 3 0 000-6zM6 14a3 3 0 100 6 3 3 0 000-6zM8.5 8.5L20 18M8.5 15.5L20 6"/></svg>Editor</button>
-      <button class="tab" data-view="teach" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 8l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5"/></svg>Teach</button>
-      <button class="tab" data-view="ask" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="askname">Ask Forge</span></button>
+      <button class="tab" data-view="create" type="button" data-icon="clapperboard">Create</button>
+      <button class="tab" data-view="clips" type="button" data-icon="smartphone">Clips</button>
+      <button class="tab" data-view="find" type="button" data-icon="search">Find</button>
+      <button class="tab" data-view="editor" type="button" data-icon="scissors">Editor</button>
+      <button class="tab" data-view="teach" type="button" data-icon="graduation-cap">Teach</button>
+      <button class="tab" data-view="ask" type="button" data-icon="message-square"><span class="askname">Ask Forge</span></button>
       <button class="tab" data-view="activity" type="button" data-icon="activity"><span class="tabname">Activity</span><span class="badge" id="actBadge" hidden></span></button>
     </nav>
     <div class="railfoot">
-      <button type="button" class="open-settings">Settings</button>
-      <button type="button" class="toggle-theme">Dark / light</button>
+      <button type="button" class="open-settings" data-icon="settings">Settings</button>
+      <button type="button" class="toggle-theme" data-icon="sun-moon">Dark / light</button>
     </div>
   </aside>
 
@@ -756,6 +911,7 @@
         </div>
         <span class="panelbar" id="ePanelBar">
           <label class="sync" title="When ticked, panels cannot be moved, resized or closed by accident"><input type="checkbox" id="ePanelLock"> Lock panels</label>
+          <select id="ePanelBorder" aria-label="How strong the panel borders are" title="Panel borders"><option value="subtle">Soft borders</option><option value="normal">Normal borders</option><option value="none">No borders</option></select>
           <select id="ePanelShow" aria-label="Show a closed panel"><option value="">Closed panels...</option></select>
           <button type="button" class="quiet ico" id="ePanelReset" data-icon="rotate-ccw" data-tip="Put every panel back where it was">Reset layout</button>
         </span>
@@ -763,9 +919,14 @@
       </div>
       <div class="emain">
         <div class="eleft">
-          <div class="estage" id="eStage"><video id="eVideo" preload="auto" playsinline></video><div id="eLayers"></div></div>
-          <div class="estage2" id="eStage2Box" hidden><canvas id="eStage2" aria-label="Preview of the second output"></canvas><span class="hint" id="eStage2Label" style="margin:0"></span>
-            <label class="sync"><input type="checkbox" id="eSync" checked> Keep both previews in sync</label></div>
+          <div class="stages" id="eStages">
+            <div class="estage" id="eStage"><video id="eVideo" preload="auto" playsinline></video><div id="eLayers"></div></div>
+            <div class="estage2" id="eStage2Box" hidden><canvas id="eStage2" aria-label="Preview of the second output"></canvas><span class="hint" id="eStage2Label" style="margin:0"></span></div>
+          </div>
+          <div class="stagebar" id="eStageBar" hidden>
+            <label class="sync"><input type="checkbox" id="eSync" checked> Keep both previews in sync</label>
+            <label class="sync" title="Hide the second preview. The second output is still made when you export."><input type="checkbox" id="eOnlyOne"> Show only one preview</label>
+          </div>
           <div class="pbar" role="group" aria-label="Player controls">
             <button type="button" class="ico transport" id="ePlay" data-icon="play" data-tip="Play / pause" data-key="Space">Play</button>
             <input type="range" id="eSeek" class="seek" min="0" max="1000" value="0" step="1" aria-label="Seek: drag to jump anywhere in the video">
@@ -803,13 +964,13 @@
       </div>
       <div class="wrap elib" id="eLib" aria-label="Library">
         <div class="libtabs" role="tablist">
-          <button type="button" role="tab" data-lib="media" data-icon="film" data-tip="Videos found on this PC">Media</button>
           <button type="button" role="tab" data-lib="looks" data-icon="wand-sparkles" data-tip="Ready-made looks for the selected piece">Looks</button>
           <button type="button" role="tab" data-lib="text" data-icon="type" data-tip="Text styles: click to add at the red line">Text</button>
           <button type="button" role="tab" data-lib="stickers" data-icon="smile" data-tip="Stickers">Stickers</button>
           <button type="button" role="tab" data-lib="filters" data-icon="palette" data-tip="Colour filters for the selected piece">Filters</button>
           <button type="button" role="tab" data-lib="effects" data-icon="sparkles" data-tip="Effects for the selected piece">Effects</button>
           <button type="button" role="tab" data-lib="transitions" data-icon="blend" data-tip="Transition between pieces">Transitions</button>
+          <button type="button" role="tab" data-lib="media" data-icon="film" data-tip="Videos from your active and recent sequences">Media</button>
         </div>
         <div class="libgrid" id="eLibGrid" role="tabpanel"></div>
       </div>
@@ -841,6 +1002,16 @@
         <button type="button" class="ico" id="eTlCopy" data-icon="copy" data-tip="Make an independent copy of this timeline (changing one never changes the other)">Copy timeline</button>
         <button type="button" class="ico quiet" id="eTlRename" data-icon="pencil" data-tip="Rename this timeline">Rename</button>
         <button type="button" class="ico quiet" id="eTlDel" data-icon="trash-2" data-tip="Delete this timeline">Delete timeline</button>
+      </div>
+      <div class="tlstack" id="eTlStack" aria-label="All timelines of this sequence, one under the other"></div>
+      <div class="wrap seqbar" id="eTlMove" aria-label="Move a part to another timeline">
+        <span class="hint" style="margin:0">Take a part of this timeline (from / to, like 3:00 and 6:30) and put it in</span>
+        <select id="eMvTarget" aria-label="Target timeline"></select>
+        <input type="text" id="eMvFrom" size="6" placeholder="from" aria-label="From time">
+        <input type="text" id="eMvEnd" size="6" placeholder="to" aria-label="To time">
+        <button type="button" class="quiet" id="eMvSel" title="Fill from / to with the selected piece">Use selected piece</button>
+        <button type="button" id="eMvCopy" data-tip="Copy the part to the other timeline (this one stays the same)">Copy there</button>
+        <button type="button" id="eMvCut" data-tip="Move the part to the other timeline (it leaves this one)">Move there</button>
       </div>
       <div class="wrap seqbar" id="eSeqBar" aria-label="Sequences (small timelines)">
         <div id="eSeqTabs" class="seqtabs" role="tablist"></div>
@@ -1000,12 +1171,12 @@
 
   <!-- ===== tab bar (phone) ===== -->
   <nav class="bottombar" aria-label="Main">
-    <button class="tab" data-view="create" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v14H4zM9 5v14M15 5v14M4 10h5M15 10h5M4 14h5M15 14h5"/></svg>Create</button>
-    <button class="tab" data-view="clips" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17h2"/></svg>Clips</button>
-    <button class="tab" data-view="find" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/></svg>Find</button>
-    <button class="tab" data-view="editor" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 4a3 3 0 100 6 3 3 0 000-6zM6 14a3 3 0 100 6 3 3 0 000-6zM8.5 8.5L20 18M8.5 15.5L20 6"/></svg>Editor</button>
-    <button class="tab" data-view="teach" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 8l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5"/></svg>Teach</button>
-    <button class="tab" data-view="ask" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="askname">Ask Forge</span></button>
+    <button class="tab" data-view="create" type="button" data-icon="clapperboard">Create</button>
+    <button class="tab" data-view="clips" type="button" data-icon="smartphone">Clips</button>
+    <button class="tab" data-view="find" type="button" data-icon="search">Find</button>
+    <button class="tab" data-view="editor" type="button" data-icon="scissors">Editor</button>
+    <button class="tab" data-view="teach" type="button" data-icon="graduation-cap">Teach</button>
+    <button class="tab" data-view="ask" type="button" data-icon="message-square"><span class="askname">Ask Forge</span></button>
   </nav>
 </div>
 
@@ -1017,13 +1188,15 @@
       <h2>Look of the app</h2>
       <p class="hint" style="margin:0">Changes the shape of everything: corners, tables, cards, buttons. Dark or light mode still works on top of it (the Editor and Terminal looks are always dark).</p>
       <label class="field"><span>Look</span><select id="lookSel">
-        <option value="studio">Studio (default, raised 3D buttons)</option><option value="editor">Editor (flat, dark, like a video editor)</option>
+        <option value="nova">Nova (default: flat, modern)</option><option value="studio">Studio (the old raised 3D buttons)</option><option value="editor">Editor (flat, dark, like a video editor)</option>
         <option value="glass">Glass (soft, translucent)</option><option value="terminal">Terminal (sharp, monospace)</option><option value="paper">Paper (light, airy)</option>
         <option value="midnight">Midnight Dark (low glare)</option><option value="graphite">Graphite (charcoal)</option><option value="oled">OLED Black</option><option value="contrast">High Contrast (accessibility)</option></select></label>
       <div class="row" style="flex-wrap:wrap;gap:10px;align-items:end">
         <label class="field"><span>Accent colour</span><input type="color" id="accentSel" value="#7c6cff" aria-label="Accent colour"></label>
         <label class="field"><span>Spacing</span><select id="densitySel"><option value="comfortable">Comfortable</option><option value="compact">Compact</option><option value="spacious">Spacious</option></select></label>
         <label class="field"><span>Interface size</span><select id="scaleSel"><option value="100">100%</option><option value="90">90%</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option></select></label>
+        <label class="field"><span>Sidebar</span><select id="railSel"><option value="labels">Icons and names</option><option value="icons">Icons only (slim)</option></select></label>
+        <label class="field"><span>Top bar</span><select id="barSel"><option value="on">Show</option><option value="off">Hide</option></select></label>
         <label class="sync"><input type="checkbox" id="bigScroll"> Big scroll bars</label>
         <button type="button" class="quiet" id="appearReset">Reset appearance</button>
       </div>
@@ -1190,15 +1363,28 @@
   }
 
   // ---- screens ------------------------------------------------------------------------------
+  // The top app bar: which screen you are on, which project is open, and whether something is running.
+  const VIEW_NAMES = { create: 'Create', clips: 'Clips', find: 'Find', editor: 'Editor', teach: 'Teach', ask: 'Ask Forge', activity: 'Activity' };
+  function appbarUpdate() {
+    const v = $('#abView'); if (!v) return;
+    v.textContent = VIEW_NAMES[view] || view;
+    $('#abProject').textContent = (window.SF && SF.ctx && SF.ctx.project) ? String(SF.ctx.project).replace(/_/g, ' ') : 'No project open';
+    $('#abExport').hidden = view !== 'editor';
+    const strip = $('#jobstrip'), st = $('#abStatus'), running = strip && !strip.hidden && !/finished|failed/.test(strip.className);
+    st.textContent = running ? ($('#jobtext').textContent || 'Working') + ($('#jobpct').textContent ? ' ' + $('#jobpct').textContent : '') : 'Ready';
+    st.classList.toggle('busy', !!running);
+  }
   function setView(name) {
     view = name;
     $$('.view').forEach(el => el.hidden = el.id !== 'view-' + name);
     dispatchEvent(new CustomEvent('sf:view', { detail: name }));
     $$('.tab').forEach(t => t.setAttribute('aria-current', t.dataset.view === name ? 'page' : 'false'));
     $('#stage').scrollTop = 0;
+    appbarUpdate();
     if (name === 'clips' && !current) loadRecent();
     if (name === 'ask') openChat();
   }
+  document.addEventListener('click', e => { if (e.target.closest('#abExport')) { const b = $('#eExport'); if (b) b.click(); } });
   document.addEventListener('click', e => {
     const tab = e.target.closest('.tab');
     if (tab) setView(tab.dataset.view);
@@ -1216,9 +1402,59 @@
   function applyTheme(t) { if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; }
   applyTheme(store.get('sf-theme'));
   // The look (shape of the app): studio (default), editor (CapCut-like), glass, terminal, paper.
-  const LOOKS = ['studio', 'editor', 'glass', 'terminal', 'paper', 'midnight', 'graphite', 'oled', 'contrast'];
-  function applyLook(v) { if (LOOKS.includes(v) && v !== 'studio') document.documentElement.dataset.look = v; else delete document.documentElement.dataset.look; }
+  const LOOKS = ['nova', 'studio', 'editor', 'glass', 'terminal', 'paper', 'midnight', 'graphite', 'oled', 'contrast'];
+  function applyLook(v) { v = LOOKS.includes(v) ? v : 'nova'; document.documentElement.dataset.look = v; }   // Nova is the default; "studio" is the old raised-button look
   applyLook(store.get('sf-look'));
+
+  // ---- right-click spelling help (Text tab, titles, chat ...) ---------------------------------------------
+  // WHY: you asked for spell check with suggestions on right-click, like a web editor.
+  // HOW: right-click a word in any text box -> the server's word list (/api/spell) suggests spellings ->
+  //      a small menu replaces the word and tells the page (an "input" event) so the editor updates.
+  // HOW TO IMPROVE: underline misspelled words while typing (needs an overlay), add "Add to dictionary".
+  (function spellMenu() {
+    const menu = document.createElement('div');
+    menu.id = 'spellMenu'; menu.setAttribute('role', 'menu'); menu.hidden = true; document.body.appendChild(menu);
+    const hide = () => { menu.hidden = true; menu.innerHTML = ''; };
+    const wordAt = (el) => {
+      const v = el.value, p = el.selectionStart == null ? 0 : el.selectionStart;
+      let a = p, b = p; const ch = /[A-Za-z']/;
+      while (a > 0 && ch.test(v[a - 1])) a--; while (b < v.length && ch.test(v[b])) b++;
+      return { a, b, word: v.slice(a, b) };
+    };
+    const setValue = (el, a, b, text) => {
+      el.setRangeText(text, a, b, 'end'); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); el.focus();
+    };
+    document.addEventListener('contextmenu', async e => {
+      const el = e.target.closest('textarea, input[type=text], input:not([type])');
+      if (!el || el.readOnly || el.disabled || el.type === 'password') return;
+      e.preventDefault();
+      const { a, b, word } = wordAt(el);
+      let sug = [];
+      if (word.length >= 3) { try { sug = (await api('/api/spell', { word })).suggestions || []; } catch (err) { sug = []; } }
+      const known = sug.length && sug[0].toLowerCase() === word.toLowerCase();
+      const items = [];
+      if (sug.length && !known) sug.forEach(w => items.push(`<button type="button" role="menuitem" data-fix="${esc(w)}"><b>${esc(w)}</b></button>`));
+      else if (word.length >= 3) items.push('<span class="hint">No spelling suggestions</span>');
+      items.push('<hr>', '<button type="button" role="menuitem" data-cmd="cut">Cut</button>', '<button type="button" role="menuitem" data-cmd="copy">Copy</button>', '<button type="button" role="menuitem" data-cmd="paste">Paste</button>', '<button type="button" role="menuitem" data-cmd="all">Select all</button>');
+      menu.innerHTML = items.join('');
+      menu.hidden = false;
+      menu.style.left = Math.min(e.clientX, innerWidth - 200) + 'px'; menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - 8) + 'px';
+      menu._target = { el, a, b };
+    });
+    menu.addEventListener('click', async e => {
+      const t = menu._target, btn = e.target.closest('button'); if (!t || !btn) return;
+      if (btn.dataset.fix) setValue(t.el, t.a, t.b, btn.dataset.fix);
+      else if (btn.dataset.cmd === 'all') { t.el.focus(); t.el.select(); }
+      else if (btn.dataset.cmd === 'paste') { try { const txt = await navigator.clipboard.readText(); setValue(t.el, t.el.selectionStart, t.el.selectionEnd, txt); } catch (err) { toast('Press Ctrl+V to paste.'); } }
+      else if (btn.dataset.cmd) { t.el.focus(); document.execCommand(btn.dataset.cmd); }
+      hide();
+    });
+    document.addEventListener('click', e => { if (!e.target.closest('#spellMenu')) hide(); }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+    addEventListener('blur', hide);
+    // the browser's own red underline helps too (works in most windows)
+    document.addEventListener('focusin', e => { const el = e.target; if (el.matches && el.matches('textarea, input[type=text]')) el.spellcheck = true; });
+  })();
   // ---- storage: clear temporary files (never clips / exports / originals) ----
   const mb = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(0.1, n / 1e6).toFixed(n < 1e7 ? 1 : 0) + ' MB';
   async function cacheInfo() { try { const c = await api('/api/cache'); $('#cacheInfo').textContent = c.total ? `Temporary files: ${mb(c.total)} in ${c.projects.length} project(s).` : 'No temporary files to clear.'; } catch (e) { $('#cacheInfo').textContent = ''; } }
@@ -1253,6 +1489,9 @@
     const d = g('sf-density'); if (d && d !== 'comfortable') r.dataset.density = d; else delete r.dataset.density;
     const sc = +g('sf-scale') || 100; r.style.fontSize = sc === 100 ? '' : sc + '%';
     if (g('sf-bigscroll') === '1') r.dataset.bigscroll = '1'; else delete r.dataset.bigscroll;
+    if (g('sf-rail') === 'icons') r.dataset.rail = 'icons'; else delete r.dataset.rail;
+    if (g('sf-bar') === 'off') r.dataset.bar = 'off'; else delete r.dataset.bar;
+    if ($('#railSel')) { $('#railSel').value = g('sf-rail') === 'icons' ? 'icons' : 'labels'; $('#barSel').value = g('sf-bar') === 'off' ? 'off' : 'on'; }
     if ($('#accentSel')) { $('#accentSel').value = accent || '#7c6cff'; $('#densitySel').value = d || 'comfortable'; $('#scaleSel').value = String(sc); $('#bigScroll').checked = g('sf-bigscroll') === '1'; }
   }
   applyAppearance();
@@ -1260,12 +1499,14 @@
   document.addEventListener('change', e => {
     if (e.target.id === 'densitySel') store.set('sf-density', e.target.value);
     else if (e.target.id === 'scaleSel') store.set('sf-scale', e.target.value);
+    else if (e.target.id === 'railSel') store.set('sf-rail', e.target.value);
+    else if (e.target.id === 'barSel') store.set('sf-bar', e.target.value);
     else if (e.target.id === 'bigScroll') store.set('sf-bigscroll', e.target.checked ? '1' : '0');
     else return;
     applyAppearance();
   });
-  document.addEventListener('click', e => { if (e.target.id === 'appearReset') { ['sf-accent', 'sf-density', 'sf-scale', 'sf-bigscroll'].forEach(k => store.set(k, '')); applyAppearance(); } });
-  window.SF = Object.assign(window.SF || {}, { setLook(v) { applyLook(v); store.set('sf-look', v); const s = $('#lookSel'); if (s) s.value = LOOKS.includes(v) ? v : 'studio'; }, looks: LOOKS });
+  document.addEventListener('click', e => { if (e.target.id === 'appearReset') { ['sf-accent', 'sf-density', 'sf-scale', 'sf-bigscroll', 'sf-rail', 'sf-bar'].forEach(k => store.set(k, '')); applyAppearance(); } });
+  window.SF = Object.assign(window.SF || {}, { setLook(v) { applyLook(v); store.set('sf-look', v); const s = $('#lookSel'); if (s) s.value = LOOKS.includes(v) ? v : 'nova'; }, looks: LOOKS });
   $$('.toggle-theme').forEach(b => b.addEventListener('click', () => {
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
     const now = document.documentElement.dataset.theme || (dark ? 'dark' : 'light');
@@ -1420,6 +1661,7 @@
     $('#jobresume').hidden = !j.resumable;
     $('#jobclose').hidden = active;
     $('#jobfacts').innerHTML = jobFacts(j);
+    appbarUpdate();
   }
   async function paintList() {
     if ($('#jobdetails').hidden) return;
@@ -1503,11 +1745,57 @@
   async function openProject(name, flashIndex) {
     try {
       const p = await api('/api/project?name=' + encodeURIComponent(name));
-      current = p; window.SF.ctx.project = p.name; setView('clips'); renderResults(p, flashIndex);
+      current = p; window.SF.ctx.project = p.name; setView('clips'); appbarUpdate(); renderResults(p, flashIndex);
     } catch (e) { toast(e.message); }
   }
 
+  // Which shots are ticked (1-based numbers) and whether the "Created shots" section is open.
+  // They live here, outside the page parts, so drawing the list again never forgets them.
+  let picked = new Set(), pickedProject = '', createdOpen = true;
+  function pickBar(total, busy) {
+    const n = picked.size;
+    const shapes = [['9:16', 'Vertical 9:16'], ['16:9', 'Wide 16:9'], ['1:1', 'Square 1:1'], ['4:5', 'Portrait 4:5'], ['original', 'Original shape']];
+    return `<div class="pickbar card" id="pickBar">
+      <b>Ticked shots: <span id="pickCount">${n}</span> of ${total}</b>
+      <span class="pickrange"><input type="text" id="pickRange" placeholder="e.g. 1-5, 8" size="9" aria-label="Shot numbers to tick"><button type="button" id="pickRangeBtn">Tick</button></span>
+      <button type="button" id="pickAll">Tick all</button><button type="button" id="pickNone" class="quiet">Clear ticks</button>
+      <select id="pickAspect" aria-label="Shape of the combined video">${shapes.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
+      <button type="button" class="primary pick-act" id="pickCombine" ${busy ? 'disabled' : ''}>Combine ticked</button>
+      <button type="button" class="pick-act" id="pickEditor">Send ticked to editor</button>
+      ${info.remote ? '' : '<button type="button" class="pick-act" id="pickSave">Save ticked to PC</button>'}
+    </div>`;
+  }
+  function combinedCard(p, c, busy, bust) {
+    const url = fileUrl(p.name, '_combined', c.id, 'strip.mp4');
+    return `<div class="card stack combined" data-cid="${esc(c.id)}">
+      <h3>${esc(c.name || 'Combined shots')}</h3>
+      <video src="${url}&v=${bust}" controls playsinline preload="metadata"></video>
+      <p class="hint" style="margin:0">Shots ${esc((c.numbers || []).join(', '))} &middot; ${tc(c.seconds)} &middot; ${esc(c.aspect)}</p>
+      <div class="actions">
+        <button type="button" class="cb-editor">Send to editor</button>
+        ${info.remote ? `<a class="dl" href="${url}" download="${esc(p.name)}_${esc(c.id)}.mp4"><button type="button">Download</button></a>` : '<button type="button" class="cb-save">Save to PC</button>'}
+        <button type="button" class="cb-del quiet">Delete this combined video</button>
+      </div></div>`;
+  }
+  // "1-5, 8" -> [1,2,3,4,5,8] (only numbers that exist)
+  function parseRange(text, total) {
+    const out = new Set();
+    for (const part of String(text).split(/[,;\s]+/).filter(Boolean)) {
+      const m = part.match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/);
+      if (!m) continue;
+      let a = +m[1], b = m[2] ? +m[2] : a;
+      if (a > b) [a, b] = [b, a];
+      for (let k = Math.max(1, a); k <= Math.min(total, b); k++) out.add(k);
+    }
+    return [...out];
+  }
+  function refreshPicks() {
+    $$('.clip').forEach(c => { const on = picked.has(+c.dataset.i + 1); c.classList.toggle('picked', on); const b = $('.f-pick', c); if (b) b.checked = on; });
+    const n = $('#pickCount'); if (n) n.textContent = picked.size;
+  }
+
   function renderResults(p, flashIndex) {
+    if (pickedProject !== p.name) { picked = new Set(); pickedProject = p.name; createdOpen = true; }
     const meta = p.meta || {}, shorts = p.shorts || [];
     const dur = meta.duration || Math.max(1, ...shorts.map(s => s.end));
     const editable = !!meta.mode;
@@ -1520,10 +1808,12 @@
       const sc = s.score || {};
       const why = (sc.reasons || []).join(', ');
       const kills = s.kills ? `${s.kills.length} kill${s.kills.length > 1 ? 's' : ''} found in this clip. ` : '';
-      return `<article class="clip" id="clip${i}" data-i="${i}">
+      return `<article class="clip ${picked.has(i + 1) ? 'picked' : ''}" id="clip${i}" data-i="${i}">
         <video src="${fileUrl(p.name, 'clips', s.file)}&v=${bust}" controls playsinline preload="metadata"></video>
         <div class="meta">
-          <label class="field"><span>Title</span><input type="text" class="f-title" value="${esc(s.title)}"></label>
+          <div class="cliphead"><label class="pick" title="Tick this shot to combine, send or save it together with other ticked shots"><input type="checkbox" class="f-pick" ${picked.has(i + 1) ? 'checked' : ''} aria-label="Tick shot ${i + 1}"><span class="num">${i + 1}</span></label>
+            <b class="f-heading">${esc(s.title)}</b></div>
+          <label class="field"><span>Title</span><input type="text" class="f-title" value="${esc(s.title)}" maxlength="80"></label>
           <div class="times">
             <label class="field"><span>Start (seconds)</span><input type="number" class="f-start" step="0.1" min="0" value="${s.start}" inputmode="decimal"></label>
             <label class="field"><span>End (seconds)</span><input type="number" class="f-end" step="0.1" min="0" value="${s.end}" inputmode="decimal"></label>
@@ -1589,8 +1879,14 @@
       <div class="reel" aria-label="Timeline of the source video">${bars}${ticks}</div>
       <div class="reelscale"><span>0:00</span><span>${tc(dur)}</span></div>
       <p class="legend"><i style="background:var(--leader)"></i>clips ${hasKills ? '<i style="background:var(--kill);margin-left:12px"></i>kills found' : ''}</p>
-      ${rows}
-      ${shorts.length ? stripCard(p, editable, busy, bust) : ''}
+      ${shorts.length ? pickBar(shorts.length, busy) : ''}
+      <details class="section" id="createdBox" ${createdOpen ? 'open' : ''}>
+        <summary><b>Created shots</b> <span class="hint">${shorts.length} shot${shorts.length === 1 ? '' : 's'}. Fold this away to focus on the combined videos.</span></summary>
+        ${rows}
+      </details>
+      ${shorts.length ? `<section class="section" id="combinedBox"><h2 class="sectiontitle">Combined shots</h2>
+        ${(p.combined || []).map(c => combinedCard(p, c, busy, bust)).join('')}
+        ${stripCard(p, editable, busy, bust)}</section>` : ''}
       ${editable ? `<div class="addclip card stack">
         <h2>Make a new clip from this video</h2>
         <p class="hint" style="margin:0">Type where it starts and ends (in seconds). It is added to this project.</p>
@@ -1637,7 +1933,53 @@
   }
 
   $('#results').addEventListener('input', e => { const c = e.target.closest('.clip'); if (c) { updateLen(c); if (e.target.classList.contains('f-zoom')) $('.zv', c).textContent = (+e.target.value).toFixed(2).replace(/\.?0+$/, '') + 'x'; } });
+  // ---- ticking shots, live titles, folding the "Created shots" section ----
+  $('#results').addEventListener('toggle', e => { if (e.target.id === 'createdBox') createdOpen = e.target.open; }, true);
+  $('#results').addEventListener('change', async e => {
+    const pick = e.target.closest('.f-pick');
+    if (pick) { const n = +pick.closest('.clip').dataset.i + 1; pick.checked ? picked.add(n) : picked.delete(n); return refreshPicks(); }
+    const t = e.target.closest('.f-title');
+    if (t && current) {
+      // One reliable path: save the title on the server, then show the server's answer everywhere.
+      const card = t.closest('.clip'), i = +card.dataset.i;
+      try {
+        const r = await api('/api/clip_title', { project: current.name, number: i + 1, title: t.value });
+        current.shorts = r.shorts; const s = r.shorts[i];
+        t.value = s.title; $('.f-heading', card).textContent = s.title;
+        const bar = $(`.clipbar[data-go="${i}"]`); if (bar) bar.title = `Clip ${i + 1}: ${s.title}`;
+        const pb = $('.postbox b', card); if (pb && s.post) pb.textContent = s.post.title;
+        const note = $('.f-note', card); if (note) note.textContent = 'Title saved. Press "Export again" to put it on the video.';
+      } catch (err) { toast(err.message); }
+    }
+  });
+  $('#results').addEventListener('input', e => { const t = e.target.closest('.f-title'); if (t) { const h = $('.f-heading', t.closest('.clip')); if (h) h.textContent = t.value; } });
   $('#results').addEventListener('click', async e => {
+    const total = (current && current.shorts || []).length, chosen = () => [...picked].sort((a, b) => a - b);
+    if (e.target.id === 'pickAll') { picked = new Set(Array.from({ length: total }, (_, k) => k + 1)); return refreshPicks(); }
+    if (e.target.id === 'pickNone') { picked = new Set(); return refreshPicks(); }
+    if (e.target.id === 'pickRangeBtn') { parseRange($('#pickRange').value, total).forEach(n => picked.add(n)); return refreshPicks(); }
+    if (['pickCombine', 'pickEditor', 'pickSave'].includes(e.target.id) && current) {
+      const numbers = chosen();
+      if (!numbers.length) return toast('Tick at least one shot first.');
+      const aspect = $('#pickAspect').value;
+      if (e.target.id === 'pickCombine') return startTask('/api/strip_build', { project: current.name, aspect, size: 1080, keep_captions: false, numbers },
+        () => openProject(current.name), 'Joining the ticked shots');
+      try {
+        if (e.target.id === 'pickEditor') { await api('/api/shots_editor', { project: current.name, numbers, aspect }); if (window.SF.editorReload) window.SF.editorReload(); setView('editor'); toast('The ticked shots are in the editor, in a new sequence.'); }
+        else { const r = await api('/api/save', { project: current.name, numbers }); toast(`Saved ${r.count} video(s) to ${r.folder}`); }
+      } catch (err) { toast(err.message); }
+      return;
+    }
+    const cb = e.target.closest('.combined');
+    if (cb && current && e.target.closest('button')) {
+      const id = cb.dataset.cid;
+      try {
+        if (e.target.closest('.cb-editor')) { await api('/api/strip_editor', { project: current.name, id }); if (window.SF.editorReload) window.SF.editorReload(); setView('editor'); toast('Added to the editor in a new sequence.'); }
+        else if (e.target.closest('.cb-save')) { const r = await api('/api/save_combined', { project: current.name, id }); toast('Saved to ' + r.folder); }
+        else if (e.target.closest('.cb-del')) { current = await api('/api/combined_delete', { project: current.name, id }); renderResults(current); toast('Combined video deleted. Your shots are untouched.'); }
+      } catch (err) { toast(err.message); }
+      return;
+    }
     const edit = e.target.closest('.f-edit');
     if (edit) {
       return window.SF.editorShot(current.name, +edit.closest('.clip').dataset.i + 1);

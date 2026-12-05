@@ -283,7 +283,9 @@ def _tab_rows(item: dict) -> list:
     rows = []
     for n, tab in enumerate(tabs):
         tl = tab.get("timeline") or timeline_ops.empty()
-        rows.append({"index": n, "name": tab["name"], "active": n == cur,
+        starts = timeline_ops._starts(tl) if tl.get("segments") else []
+        bars = [[round(a, 2), round(timeline_ops.piece_length(g), 2)] for a, g in zip(starts, tl.get("segments", []))]
+        rows.append({"index": n, "name": tab["name"], "active": n == cur, "bars": bars[:200],
                      "pieces": len(tl.get("segments", [])), "seconds": round(timeline_ops.total_length(tl), 1)})
     return rows
 
@@ -310,6 +312,47 @@ def timeline_new(out_dir, name: str = "", copy: bool = False) -> dict:
     item["tab"] = len(tabs) - 1
     item["timeline"] = base
     timeline_ops.Draft(out_dir)._save(base)
+    _write(out_dir, data)
+    return listing(out_dir)
+
+
+def move_to_timeline(out_dir, target, start: float, end: float, at=None, cut: bool = False) -> dict:
+    """Copy (or cut) the pieces between two times of the ACTIVE timeline into ANOTHER timeline of the same sequence.
+
+    WHY: you asked to take a few minutes of a long video from Timeline 1 and put them in Timeline 2.
+    HOW: the range is cut out with keep_range (pieces are split at the edges, so a few minutes of one
+         long clip works); the copy is inserted in the target at time `at` (or at its end). cut=True
+         also removes the range from the source and closes the gap.
+    """
+    data = _read(out_dir)
+    _park_active(out_dir, data)
+    item = _active_item(data)
+    tabs = _ensure_tabs(item)
+    src = item["tab"] = min(max(int(item.get("tab", 0)), 0), len(tabs) - 1)
+    dst = _find_tab(tabs, target)
+    if dst == src:
+        raise ValueError("Pick a different timeline to move the pieces to.")
+    if not float(end) > float(start) >= 0:
+        raise ValueError("The end must be after the start.")
+    source = tabs[src]["timeline"] or timeline_ops.empty()
+    kept = timeline_ops.keep_range(source, float(start), float(end))
+    if not kept["segments"]:
+        raise ValueError("Nothing is inside that range.")
+    pieces = json.loads(json.dumps(kept["segments"]))
+    goal = timeline_ops._copy(tabs[dst]["timeline"] or timeline_ops.empty())
+    index = len(goal["segments"])
+    if at is not None:
+        for i, begin in enumerate(timeline_ops._starts(goal)):
+            if begin >= float(at) - 0.001:
+                index = i
+                break
+    goal["segments"][index:index] = pieces
+    tabs[dst]["timeline"] = goal
+    if cut:
+        source = timeline_ops.remove_range(source, float(start), float(end))
+        tabs[src]["timeline"] = source
+        item["timeline"] = source
+        timeline_ops.Draft(out_dir)._save(source)
     _write(out_dir, data)
     return listing(out_dir)
 
@@ -350,3 +393,27 @@ def timeline_delete(out_dir, ident) -> dict:
     timeline_ops.Draft(out_dir)._save(item["timeline"])
     _write(out_dir, data)
     return listing(out_dir)
+
+
+def used_media(out_dir) -> list:
+    """The videos used in your sequences (active sequence first), skipping files that no longer exist.
+
+    WHY: the Media tab used to list every video found on the PC, including old and deleted ones.
+         You asked to see only media that belongs to the sequences / projects you are working on.
+    HOW: look at every timeline tab of every sequence and collect the `source` of each piece once.
+    HOW TO IMPROVE: also include the original video of the most recent projects.
+    """
+    data = _read(out_dir)
+    _park_active(out_dir, data)
+    ordered = sorted(data["items"], key=lambda i: i["id"] != data["active"])
+    seen, found = set(), []
+    for item in ordered:
+        timelines = [t.get("timeline") for t in (item.get("tabs") or [])] or [item.get("timeline")]
+        for tl in timelines:
+            for seg in (tl or {}).get("segments", []):
+                path = str(seg.get("source") or "")
+                if not path or path in seen or not Path(path).is_file():
+                    continue
+                seen.add(path)
+                found.append({"path": path, "name": Path(path).name, "sequence": item["name"]})
+    return found

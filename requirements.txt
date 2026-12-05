@@ -12,3 +12,5 @@ yt-dlp>=2024.1.1
 opencv-python-headless>=4.8,<5
 # Pillow = picture handling for the app icon changer (Settings -> App icon)
 Pillow>=10
+# pyspellchecker = word list for typo-tolerant commands and right-click spell check in the Text tab
+pyspellchecker>=0.8

@@ -10,7 +10,7 @@
   // the words go to the command bar when it is showing, otherwise to the chat box
   const target = () => ($('#dock').hidden ? $('#chatInput') : $('#dockInput'));
   // an SVG microphone (square while recording) instead of an emoji, so it looks the same everywhere
-  const micText = t => mics.forEach(m => { m.innerHTML = SF.icons.svg(t === '■' ? 'square' : 'mic'); m.setAttribute('aria-pressed', t === '■' ? 'true' : 'false'); });
+  const micText = t => mics.forEach(m => { m.innerHTML = SF.icons.svg(t === '■' ? 'square' : 'mic'); m.setAttribute('data-iconed', '1'); /* icons.js must not add a second icon */ m.setAttribute('aria-pressed', t === '■' ? 'true' : 'false'); });
   let recorder = null, stream = null, audio = null, timer = 0;
   mics.forEach(m => { m.hidden = false; });
   micText('🎤');

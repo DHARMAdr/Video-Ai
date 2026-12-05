@@ -124,8 +124,62 @@ def regenerate(project_dir, out_dir, number=None, trend_words=None, game: str = 
         post = make_post(entry, p_no, n, project.name, game, variant, trend_words)
         entry["post"] = post
         entry["hashtags"] = post["hashtags"]
+        if is_generic(entry.get("title", "")):               # plain "Kill 1" names get a real headline
+            entry["title"] = headline(entry, p_no, n)        # (burned into the video at the next Export)
+            entry["title_stale"] = True
         changed += 1
     if number is not None and not changed:
         raise ValueError(f"There is no shot {number}. This project has {len(entries)}.")
     file.write_text(json.dumps(entries, indent=1), encoding="utf-8")
     return changed
+
+
+# ---------------------------------------------------------------------------------------------------
+# The short HEADLINE (the title shown on top of the video and on the clip card in the Clips tab)
+# WHY: old shots were called "Kill 1", "Double Kill" ... so ten shots looked the same in the list.
+# HOW: headline() = gaming word for the kill count + the shot code (project.shot, e.g. 1.07) + today's date.
+#      is_generic() recognises the old plain names so "Regenerate" can replace them (and never overwrites
+#      a title you typed yourself).
+# HOW TO IMPROVE: let the user choose the headline pattern in Settings (for example without the date).
+# ---------------------------------------------------------------------------------------------------
+HEAD_WORD = {0: "Moment", 1: "Opening Pick", 2: "Double Kill", 3: "Triple Kill", 4: "Quad Kill", 5: "ACE"}
+_GENERIC = re.compile(r"^\s*((kill|clip|shot|moment|highlight)\s*\d*|(single|double|triple|quad|penta)\s*kill|ace|"
+                      r"opening\s*pick|one[- ]tap)\s*!?\s*$", re.I)
+
+
+def is_generic(title: str) -> bool:
+    """True for the plain old names ("Kill 1", "Double Kill!", "Clip 3") that make shots look the same."""
+    return not str(title or "").strip() or bool(_GENERIC.match(str(title)))
+
+
+def headline(entry: dict, project_number: int, shot_number: int, today=None) -> str:
+    """"Triple Kill 1.07 - 3 Dec" : easy to tell apart, short enough to read on the video."""
+    import datetime
+    day = today or datetime.date.today()
+    count = min(5, kill_count(entry))
+    if "ace" in str(entry.get("label") or "").lower():
+        count = 5
+    return f"{HEAD_WORD[count]} {shot_code(project_number, shot_number)} - {day.day} {day.strftime('%b')}"[:48]
+
+
+def set_title(project_dir, number: int, title: str) -> str:
+    """Save a headline typed by the user (shot number from 1). The upload title keeps its code but follows it.
+
+    WHY: the pop-up title saved but the card in the Clips tab kept the old text. Now ONE place
+    (shorts.json) changes, and every screen reads it from there.
+    """
+    import json
+    from pathlib import Path
+    file = Path(project_dir) / "shorts.json"
+    entries = json.loads(file.read_text(encoding="utf-8"))
+    if not 1 <= int(number) <= len(entries):
+        raise ValueError(f"There is no shot {number}. This project has {len(entries)}.")
+    clean = " ".join(str(title).split())[:80] or entries[int(number) - 1].get("title", "")
+    entry = entries[int(number) - 1]
+    entry["title"] = clean
+    entry["title_stale"] = True                       # the video still shows the old text until Export again
+    post = entry.get("post")
+    if isinstance(post, dict) and post.get("code"):
+        post["title"] = f"{post['code']} {clean}"[:96]
+    file.write_text(json.dumps(entries, indent=1), encoding="utf-8")
+    return clean

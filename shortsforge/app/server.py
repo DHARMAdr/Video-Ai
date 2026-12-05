@@ -208,6 +208,7 @@ def read_project(state: AppState, name: str) -> dict:
             "shorts": json.loads(shorts_file.read_text("utf-8")) if shorts_file.exists() else [],
             "meta": json.loads(meta_file.read_text("utf-8")) if meta_file.exists() else {},
             "strip": combine.read_strip(folder),
+            "combined": combine.list_combined(folder),
             "deleted": len(_deleted_list(folder))}
 
 
@@ -225,6 +226,13 @@ def _deleted_list(folder: Path) -> list:
         return []
 
 
+def _numbers(value) -> list:
+    """The ticked shot numbers sent by the page (a list of 1-based whole numbers; bad items are dropped)."""
+    if not isinstance(value, list):
+        return []
+    return sorted({int(n) for n in value if isinstance(n, (int, float)) and not isinstance(n, bool) and 1 <= n <= 9999})
+
+
 def make_strip_job(state: AppState, payload: dict):
     """Build the function for 'make the combined video of this project (from the original video)'."""
     name = str(payload.get("project", ""))
@@ -233,13 +241,15 @@ def make_strip_job(state: AppState, payload: dict):
         raise ValueError("Pick a project first.")
     out = reframe.clean_output(payload.get("output")) if payload.get("output") else {}
     aspect = str(payload.get("aspect") or out.get("aspect") or "9:16")
+    numbers = _numbers(payload.get("numbers"))
     size = payload.get("size", out.get("size", 1080))
     resolution = 0 if size in ("native", 0, "0", "original") else _num(size, 1080, 0, 2160)
 
     def job(log):
         info = combine.make_strip(folder, aspect, int(resolution), str(payload.get("fit") or "crop"),
                                   str(payload.get("transition") or "none"),
-                                  from_source=payload.get("keep_captions") is not True, log=log)
+                                  from_source=payload.get("keep_captions") is not True, log=log,
+                                  numbers=numbers or None, name=str(payload.get("label") or ""))
         return {"project_name": name, "strip": info}
     return job
 
@@ -578,6 +588,10 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 from .assistant import ToolBox
                 box = ToolBox(state, remote=lan)
                 return self._json(box.t_find_videos((q.get("q") or [""])[0]))
+            if route == "/api/media_used":               # Media tab: only videos of your sequences that still exist
+                return self._json({"videos": sequences.used_media(state.out_dir)})
+            if route == "/api/thumb":                    # small picture of a video (made once, kept in _thumbs)
+                return self._thumb((q.get("path") or [""])[0])
             if route == "/api/video":
                 return self._serve_video((q.get("path") or [""])[0])
             if route == "/api/app_icon":                 # the built-in or your own app picture
@@ -665,6 +679,36 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             if target.suffix.lower() not in SERVED_TYPES:
                 return self._fail(403, "Not allowed.")
             return self._stream(target)
+
+        def _thumb(self, path: str):
+            """A small JPEG from the first second of a video; cached so the Media tab stays fast."""
+            import hashlib
+            import subprocess
+            target = Path(clean_path(path))
+            if target.suffix.lower() not in (library.EXTENSIONS | editor.layers.IMAGE_TYPES) or not target.is_file():
+                return self._fail(404, "Video not found.")
+            if lan:
+                try:
+                    target.resolve().relative_to(state.out_dir)
+                except ValueError:
+                    return self._fail(403, "Not allowed.")
+            folder = state.out_dir / "_thumbs"
+            folder.mkdir(exist_ok=True)
+            key = hashlib.sha1(f"{target}|{target.stat().st_mtime_ns}".encode()).hexdigest()[:20]
+            out = folder / (key + ".jpg")
+            if not out.is_file():
+                ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
+                try:
+                    subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", "1", "-i", str(target), "-frames:v", "1",
+                                    "-vf", "scale=160:-2", str(out)], capture_output=True, timeout=30, check=False)
+                    if not out.is_file():             # very short video: take the first frame
+                        subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(target), "-frames:v", "1",
+                                        "-vf", "scale=160:-2", str(out)], capture_output=True, timeout=30, check=False)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            if not out.is_file():
+                return self._fail(404, "No picture.")
+            return self._stream(out)
 
         def _serve_video(self, path: str):
             """Play one of your videos inside the window (for Teach and the editor)."""
@@ -852,13 +896,50 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                        "delete": lambda: sequences.delete(out, str(payload.get("id", ""))),
                        "copy": lambda: sequences.copy_range(out, _num(payload.get("start"), 0, 0), _num(payload.get("end"), 0, 0)),
                        "cut": lambda: sequences.copy_range(out, _num(payload.get("start"), 0, 0), _num(payload.get("end"), 0, 0), cut=True),
-                       "paste": lambda: sequences.paste_here(out, payload.get("at"))}.get(act)
+                       "paste": lambda: sequences.paste_here(out, payload.get("at")),
+                       "tl_move": lambda: sequences.move_to_timeline(out, payload.get("to", ""), _num(payload.get("start"), 0, 0),
+                                                                      _num(payload.get("end"), 0, 0), payload.get("at"), bool(payload.get("cut")))}.get(act)
                 if not run:
                     raise ValueError("Unknown sequence action.")
                 return self._json(run())
             if route == "/api/strip_editor":             # send that combined video to the editor
-                combine.strip_to_editor(project_dir(state, str(payload.get("project", ""))), state.out_dir)
+                combine.strip_to_editor(project_dir(state, str(payload.get("project", ""))), state.out_dir,
+                                        str(payload.get("id") or ""))
                 return self._json(sequences.listing(state.out_dir))
+            if route == "/api/spell":                    # right-click spelling help in the Text tab
+                from . import fuzzy
+                text = str(payload.get("text", ""))[:2000]
+                word = str(payload.get("word", ""))[:60]
+                if word:
+                    return self._json({"word": word, "suggestions": fuzzy.suggest(word), "available": fuzzy.available()})
+                found = fuzzy.check(text)
+                return self._json({"available": fuzzy.available(), "misspelled": found})
+            if route == "/api/shots_editor":             # the TICKED shots, one after another, as a new sequence
+                folder = project_dir(state, str(payload.get("project", "")))
+                nums = _numbers(payload.get("numbers"))
+                if not nums:
+                    raise ValueError("Tick at least one shot first.")
+                timeline = combine.build_source_timeline(folder, str(payload.get("aspect") or "9:16"), 1080, "crop",
+                                                         "none", nums)
+                sequences.add_sequence(state.out_dir, f"Shots {combine._range_text(nums)} - "
+                                       + folder.name.replace("_", " "), timeline)
+                return self._json(sequences.listing(state.out_dir))
+            if route == "/api/combined_delete":
+                combine.delete_combined(project_dir(state, str(payload.get("project", ""))), str(payload.get("id", "")))
+                return self._json(read_project(state, project_dir(state, str(payload.get("project", ""))).name))
+            if route == "/api/save_combined":
+                if not self._local_only():
+                    return
+                from .. import savepc
+                folder = project_dir(state, str(payload.get("project", "")))
+                cid = str(payload.get("id", ""))
+                src = combine._combined_folder(folder, cid) / "strip.mp4"
+                done = savepc.save_file(src, f"{folder.name} shots.mp4")
+                try:
+                    _open_in_explorer(Path(done["folder"]))
+                except Exception:
+                    pass
+                return self._json(done)
             if route == "/api/cache_clear":              # temporary files only; never clips, exports or originals
                 from .. import cache
                 if _busy(state):
@@ -933,6 +1014,11 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 return self._chat(payload)
             if route == "/api/posttext":
                 return self._post_texts(payload)
+            if route == "/api/clip_title":               # save a typed title at once so the card, list and file agree
+                folder = project_dir(state, str(payload.get("project", "")))
+                from .. import titlegen
+                titlegen.set_title(folder, int(payload.get("number", 0)), str(payload.get("title", "")))
+                return self._json(read_project(state, folder.name))
             if route == "/api/title_regen":              # new numbered titles + descriptions + tags (offline; web words if on)
                 from .. import titlegen, trends, savepc
                 folder = project_dir(state, str(payload.get("project", "")))
@@ -1089,10 +1175,20 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 history = load_chat(state)
                 toolbox = ToolBox(state, remote=lan)
                 intent = router.parse(text)
+                understood = ""
+                if intent is None:                          # polite wording or typos: try cleaned-up versions
+                    from . import fuzzy
+                    for variant in fuzzy.variants(text):
+                        intent = router.parse(variant)
+                        if intent is not None:
+                            understood = variant
+                            break
                 via = "rules"                              # answered by built-in rules, no AI needed
                 try:
                     if intent is not None:
                         reply, actions = router.execute(intent, toolbox, state.memory)
+                        if understood:
+                            reply = f'(I read that as "{understood}".)\n' + reply
                     elif not state.settings.configured():
                         reply, actions = NO_AI_REPLY + _log_gap(state, text), []
                     else:

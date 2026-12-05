@@ -74,6 +74,23 @@ jobs:
       - name: Test the built-in AI for real (packed engine + a tiny model)
         run: python packaging/test_engine.py dist\ShortsForge\llama\llama-server.exe
 
+      - name: Portable folder - pretend it was downloaded from the internet, then check the window part loads
+        run: |
+          Copy-Item packaging\Start-ShortsForge.bat dist\ShortsForge\
+          Copy-Item packaging\PORTABLE-README.txt dist\ShortsForge\README-PORTABLE.txt
+          # put the hidden "from the internet" tag on every file, like a downloaded zip does
+          Get-ChildItem dist\ShortsForge -Recurse -File | ForEach-Object { Set-Content -Path $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          # 1) WITHOUT the app's own fix (information only - shows whether the tag really is the cause)
+          $env:SF_NO_UNBLOCK = "1"
+          $p = Start-Process -FilePath "dist\ShortsForge\ShortsForge.exe" -ArgumentList "--selftest" -Wait -PassThru
+          Write-Host "WITHOUT unblock: exit code $($p.ExitCode)"; Get-Content "$env:USERPROFILE\Documents\ShortsForge\selftest.txt" | Select-String "pythonnet"
+          Remove-Item Env:SF_NO_UNBLOCK
+          Get-ChildItem dist\ShortsForge -Recurse -File | ForEach-Object { Set-Content -Path $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          # 2) WITH the app's fix: this one must pass
+          $p = Start-Process -FilePath "dist\ShortsForge\ShortsForge.exe" -ArgumentList "--selftest" -Wait -PassThru
+          Get-Content "$env:USERPROFILE\Documents\ShortsForge\selftest.txt" | Select-String "pythonnet"
+          if ($p.ExitCode -ne 0) { throw "Portable folder check failed (tagged files)" }
+
       - name: Zip the app
         run: Compress-Archive -Path dist\ShortsForge -DestinationPath ShortsForge-Windows.zip -CompressionLevel Fastest
 
