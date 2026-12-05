@@ -82,7 +82,8 @@ jobs:
           # (tagging every one of thousands of files made this step take over 20 minutes)
           function Tag-Files {
             $root = "dist\ShortsForge"
-            $files = @(Get-ChildItem $root -File) + @(Get-ChildItem "$root\_internal" -File -Filter *.dll -ErrorAction SilentlyContinue)
+            $files = @(Get-ChildItem $root -File -Exclude *.exe) + @(      # not the .exe: a tagged .exe opens a SmartScreen window that nobody can click on a server
+              Get-ChildItem "$root\_internal" -File -Filter *.dll -ErrorAction SilentlyContinue)
             foreach ($d in "pythonnet", "clr_loader", "webview") {
               $files += @(Get-ChildItem "$root\_internal\$d" -Recurse -File -ErrorAction SilentlyContinue)
             }
@@ -90,7 +91,11 @@ jobs:
             Write-Host "tagged $($files.Count) files"
           }
           function Run-Selftest {
-            $p = Start-Process -FilePath "dist\ShortsForge\ShortsForge.exe" -ArgumentList "--selftest" -PassThru
+            $info = New-Object System.Diagnostics.ProcessStartInfo
+            $info.FileName = (Resolve-Path "dist\ShortsForge\ShortsForge.exe").Path
+            $info.Arguments = "--selftest"
+            $info.UseShellExecute = $false          # start it directly: no "Open File - Security Warning" window
+            $p = [System.Diagnostics.Process]::Start($info)
             if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "self-test did not finish in 4 minutes" }
             return $p.ExitCode
           }
