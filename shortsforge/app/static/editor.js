@@ -13,7 +13,7 @@
    pieces into one piece that can be broken apart again.
    HOW TO IMPROVE: show masks and removed backgrounds in the live preview. */
 (() => {
-  const SF = window.SF, $ = s => document.querySelector(s), esc = SF.esc;
+  const SF = window.SF, $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], esc = SF.esc;
   const video = $('#eVideo'), layers = $('#eLayers'), tracks = $('#eTracks'), scroller = $('#eScroll');
   const EMPTY = () => ({ aspect: '9:16', fit: 'crop', resolution: 1080, fps: 30, transition: { type: 'none', seconds: 0.5 }, segments: [], outputs: [], overlays: [], texts: [], audio: [], music: null, range: null });
   const SEG = { speed: 1, volume: 1, filter: 'none', effect: 'none', brightness: 0, contrast: 1, saturation: 1, zoom: 1, pan_x: 0, pan_y: 0, rotate: 0, mirror: false, reverse: false, fade_in: 0, fade_out: 0, freeze: 0, disabled: false, keyframes: [], curve: '', bg: '', mask: null };
@@ -307,7 +307,7 @@
     if (!extra.has(item)) extra.clear();
     sel = { k, i }; withGroup(item);
     if (mode === 'split') { seek(timeAt(e)); return split(); }
-    const x0 = e.clientX, before = JSON.stringify(line), orig = { ...item }, [from] = span(k, item);
+    const x0 = e.clientX, y0 = e.clientY, before = JSON.stringify(line), orig = { ...item }, [from] = span(k, item);
     // Moving one of several chosen items moves them all (video pieces keep their order).
     const group = !edge && k !== 'v' && extra.has(item)
       ? chosen().filter(x => x.k !== 'v' && x.item !== item).map(x => ({ item: x.item, start: x.item.start, end: x.item.end })) : [];
@@ -321,7 +321,11 @@
           if (item.freeze) item.freeze = round(Math.min(30, Math.max(0.2, orig.freeze + (edge.className === 'r' ? d : -d))));
           else if (edge.className === 'l') item.start = round(Math.min(orig.end - 0.2, Math.max(0, orig.start + d * item.speed)));
           else item.end = round(Math.max(orig.start + 0.2, Math.min(orig.duration || 1e6, orig.end + d * item.speed)));
-        } else el.style.transform = `translateX(${ev.clientX - x0}px)`;
+        } else {
+          el.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`;
+          const row = rowAt(ev);                 // dragging onto another timeline row: light it up
+          $$('.tlrow2').forEach(r => r.classList.toggle('drop', r === row && row.getAttribute('aria-current') !== 'true'));
+        }
         if (edge) el.style.width = Math.max(18, lenOf(item) * pps) + 'px';
       } else {
         const length = orig.end - orig.start;
@@ -336,7 +340,14 @@
     };
     const up = ev => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+      $$('.tlrow2').forEach(r => r.classList.remove('drop'));
       if (!moved) return;
+      const rowTo = k === 'v' && !edge ? rowAt(ev) : null;
+      if (rowTo && rowTo.getAttribute('aria-current') !== 'true') {      // dropped on another timeline: move it there (Ctrl = copy)
+        el.style.transform = '';
+        const a = from, b = from + lenOf(item), copy = ev.ctrlKey || ev.metaKey;
+        return seqDo({ do: 'tl_move', to: rowTo.dataset.tl, start: a, end: b, cut: !copy }, copy ? 'Copied to the other timeline.' : 'Moved to the other timeline (hold Ctrl while dropping to copy instead).');
+      }
       if (k === 'v' && !edge) {                  // drop = new position among the pieces
         const middle = from + lenOf(item) / 2 + (ev.clientX - x0) / pps;
         const others = layout().filter(o => o.s !== item);
@@ -351,6 +362,9 @@
     tracks.querySelectorAll('.item').forEach(x => x.classList.toggle('sel', x === el || extra.has(line[LIST[x.dataset.k]][+x.dataset.i])));
     inspector(); drawLayers();
   });
+
+  // The stacked timeline row under the mouse (or null).
+  function rowAt(ev) { const t = document.elementFromPoint(ev.clientX, ev.clientY); return t && t.closest ? t.closest('.tlrow2') : null; }
 
   // ---- editing commands ------------------------------------------------------------------------
   // Cut one item at timeline time t. Returns false when t is not inside it.
@@ -681,12 +695,42 @@
       (o.kind !== 'sticker' && choices.cutout ? check('remove_bg', 'Remove the background (keep only people)') : '') +
       `<div class="wrap">${check('mirror', 'Mirror')}<button type="button" data-do="key">Add keyframe</button><button type="button" data-do="follow">Follow what is under it</button></div>`;
   }
+  // NovaCut-style Inspector: the same controls, sorted into folding groups
+  // (Transform / Compositing / Video effects / Clip properties). Handlers are on #eInspector, so moving nodes is safe.
+  // HOW TO IMPROVE: remember which groups are folded per item type.
+  const GROUPS = [
+    ['Transform', /^(zoom|pan_x|pan_y|rotate|x|y|size|scale|width|height|crop\w*|flip\w*)$/],
+    ['Compositing', /^(opacity|blend|mask\..*|keyed|chroma|bg)$/],
+    ['Video effects', /^(look|filter|effect|brightness|contrast|saturation|blur|sharpen|temp\w*|tint|vignette)$/]];
+  function groupOf(node) {
+    const f = node.dataset && node.dataset.f ? node.dataset.f : (node.querySelector && node.querySelector('[data-f]') ? node.querySelector('[data-f]').dataset.f : '');
+    if (!f && /ready-made look/i.test(node.textContent || '')) return 'Video effects';
+    if (!f && node.querySelector && node.querySelector('[data-look]')) return 'Video effects';
+    const g = GROUPS.find(([, re]) => re.test(f)); return g ? g[0] : 'Clip properties';
+  }
+  function groupInspector(box) {
+    const head = box.firstElementChild && box.firstElementChild.tagName === 'H2' ? box.firstElementChild : null;
+    const nodes = [...box.children].filter(n => n !== head && n.tagName !== 'P');
+    const flat = [];
+    nodes.forEach(n => { if (/\b(grid4|wrap)\b/.test(n.className) && n.children.length > 1) flat.push(...n.children); else flat.push(n); });
+    const secs = new Map([['Transform', []], ['Compositing', []], ['Video effects', []], ['Clip properties', []]]);
+    flat.forEach(n => secs.get(groupOf(n)).push(n));
+    nodes.forEach(n => n.remove());
+    secs.forEach((list, name) => {
+      if (!list.length) return;
+      const d = document.createElement('details'); d.className = 'isec'; d.open = true;
+      d.innerHTML = `<summary>${name}</summary><div class="grid4"></div>`;
+      list.forEach(n => d.lastChild.appendChild(n));
+      box.appendChild(d);
+    });
+  }
   function inspector() {
     const box = $('#eInspector'), item = current();
     if (!item || !choices) { box.innerHTML = '<p class="hint">Click a piece, text, overlay or sound on the timeline to change it.</p>'; return; }
     if (box.contains(document.activeElement) && box.dataset.for === sel.k + sel.i) return;
     box.dataset.for = sel.k + sel.i;
     box.innerHTML = panel() + (item.keyframes && item.keyframes.length ? `<p class="hint">${item.keyframes.length} keyframe(s). <button type="button" class="quiet" data-do="nokeys">Remove them</button></p>` : '');
+    groupInspector(box);
     box.querySelectorAll('[data-f]').forEach(el => {
       const f = el.dataset.f;
       if (f.startsWith('mask.')) {

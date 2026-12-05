@@ -277,14 +277,14 @@ Real multi-row drag between tracks is built as numbered timelines with copy/move
 3. **Previews side by side**: `.stages` flex row (scrolls sideways when narrow); the second preview is as tall as the main one; checkbox "Show only one preview" hides the second picture only (export still makes both), remembered.
 4. **Panels**: a vertical/horizontal button on every panel grip (saved with the layout); "Soft / Normal / No borders" selector (soft is default).
 5. **Icons/alignment**: root causes found by measuring in a real browser: voice.js drew a mic AND icons.js added a second one; icon buttons were not flex-centred; the accent token used by the tabs did not exist. Sidebar icons now all come from the one Lucide set.
-6. **Timelines in a sequence**: all timelines are shown as stacked rows (click a row to edit it) under the tab row; "Take a part ... put it in [timeline]" copies or moves a from-to range (`sequences.move_to_timeline`, splits pieces at the edges). Dragging a piece with the mouse between rows is NOT built (use the range boxes or "Use selected piece").
-7. **Whole-app look**: new default look **Nova** (tokens from the NovaCut mockup) and a shared flat frame for every look except the old Studio: app bar (name, screen, project, status, Export in the editor, Settings, dark/light), sidebar with icons, Settings -> Look gets Sidebar (icons and names / icons only) and Top bar (show / hide). Not copied from NovaCut: the menu bar, inspector, 60-icon atlas shortcuts (we kept our own shortcut list).
+6. **Timelines in a sequence**: all timelines are shown as stacked rows (click a row to edit it) under the tab row; "Take a part ... put it in [timeline]" copies or moves a from-to range (`sequences.move_to_timeline`, splits pieces at the edges). Since v0.18.1 you can also drag a piece with the mouse onto another row (`tl_move`; hold Ctrl/Cmd to copy instead of move); the range boxes and "Use selected piece" still work. If you drag the only piece out, the source timeline is left empty.
+7. **Whole-app look**: new default look **Nova** (tokens from the NovaCut mockup) and a shared flat frame for every look except the old Studio: app bar (name, screen, project, status, Export in the editor, Settings, dark/light), sidebar with icons, Settings -> Look gets Sidebar (icons and names / icons only) and Top bar (show / hide). Since v0.18.1: a NovaCut-style menu bar (File/Edit/View/... in the app bar, each item is a shortcut to an existing button) and an inspector whose controls are grouped into collapsible sections (`groupInspector` in editor.js). Not copied: the 60-icon atlas shortcuts (we kept our own shortcut list).
 8. **Media tab**: after Transitions; Looks opens first; lists only videos used in your sequences that still exist (`sequences.used_media`), with a thumbnail (`/api/thumb`, cached in `_thumbs`) and a name of at most 15 characters, full name on hover.
 9. **Ask AI / spelling**: `app/fuzzy.py` - only when the original message is not understood, polite words are stripped and misspelled command words fixed ("opn the editr" -> "open the editor"); the reply says how it was read. Right-click in any text box gives spelling suggestions (`/api/spell`, `pyspellchecker`), plus cut/copy/paste/select all.
 10. **Portable zip error** (`Failed to resolve Python.Runtime.Loader.Initialize`): files of an unzipped download carry Windows' "from the internet" tag. Fixes: the app removes the tag from its own DLLs at start (`app/winfix.py`), `Start-ShortsForge.bat` unblocks everything first, the window failing falls back to the browser, and the build now tags a copy of the portable folder and checks both ways. **Unconfirmed on a real PC until you try it.**
 
 ### B. Honest limits for this version
-Windows window, microphone and real portable run are untested by me; wavy red underlines while typing are not drawn (right-click only); no drag of pieces between timeline rows; NovaCut's menu bar/inspector not added.
+Windows window, microphone and real portable run are untested by me; the NovaCut inspector is a grouped restyle of our existing inspector (not a copy), and menu items are shortcuts to existing buttons. Red wavy underlines (v0.18.1) are drawn by a transparent copy of the text behind each box (`wavy()` in index.html); checked in a browser mock only.
 
 ## Part 3. User guide
 
@@ -991,3 +991,11 @@ Real-ESRGAN, approved plugins, web how-to research stay pending.
 > Then implement: **[phase / bug + error text]**. Keep the simple-English WHY / HOW / HOW TO IMPROVE comments,
 > run the tests and add tests for new things, update PROJECT.md, push to main, run "Build Windows app", tell me
 > when it is green and where to download it, and say honestly what was not tested.
+
+
+### v0.18.1
+- Drag a timeline piece onto another row to move it (Ctrl/Cmd = copy).
+- Red wavy underlines under misspelled words while typing (boxes: text areas, Ask AI, titles, text fields); right-click still gives suggestions.
+- NovaCut-style menu bar in the app bar; inspector controls grouped in collapsible sections.
+- Fix: moving the only piece to another timeline no longer errors.
+- Tests: `MoveEverything` in tests/test_v018_editor.py; browser mocks mock18/mock19 (not in repo).

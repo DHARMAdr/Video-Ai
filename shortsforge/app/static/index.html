@@ -587,6 +587,7 @@
   .tlstack { display: grid; gap: 3px; margin: 6px 0; }
   .tlrow2 { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; align-items: center; cursor: pointer; padding: 3px 6px; border-radius: 8px; border: 1px solid transparent; }
   .tlrow2[aria-current=true] { border-color: var(--leader); background: color-mix(in srgb, var(--leader) 12%, transparent); }
+  .tlrow2.drop { border-color: var(--leader); background: color-mix(in srgb, var(--leader) 28%, transparent); }
   .tlrow2 .nm { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tlrow2 .trk { position: relative; height: 16px; background: color-mix(in srgb, var(--rule) 30%, transparent); border-radius: 4px; overflow: hidden; }
   .tlrow2 .trk i { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; background: var(--leader); opacity: .75; }
@@ -688,6 +689,31 @@
   details.section > summary { display: flex; align-items: baseline; gap: 6px; }
   details.section > summary::before { flex: none; }
   #results .head .row, #results .actions { flex-wrap: wrap; }
+
+  /* Inspector groups (Transform / Compositing / Video effects / Clip properties) */
+  .eside > #eInspector > h2 { font-size: 15px; margin: 0 0 6px; }
+  details.isec { border: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); border-radius: var(--r-sm, 8px); padding: 2px 10px 8px; }
+  details.isec > summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 7px 0; color: var(--muted); }
+  details.isec[open] > summary { color: var(--ink); }
+  details.isec > .grid4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  details.isec > .grid4 > label.field { grid-column: 1 / -1; }
+
+  .menubar { display: flex; gap: 2px; }
+  .mn { position: relative; }
+  .mnb { height: 30px; padding: 0 10px; background: transparent !important; border-color: transparent !important; color: var(--muted); font-size: 13px; }
+  .mnb:hover, .mnb[aria-expanded=true] { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent) !important; }
+  .mnl { position: absolute; top: 34px; left: 0; z-index: 60; min-width: 220px; background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 4px; box-shadow: 0 14px 34px -10px rgba(0,0,0,.55); display: grid; }
+  .mnl[hidden] { display: none; }
+  .mnl button { border: 0; background: transparent; text-align: left; height: 30px; border-radius: 6px; padding: 0 10px; font-weight: 500; }
+  .mnl button:hover { background: color-mix(in srgb, var(--leader) 18%, transparent); }
+  .mnl hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; width: 100%; }
+  @media (max-width: 1180px) { .ab-brand { min-width: 0; } .ab-brand b { display: none; } }
+
+  .spellback { position: absolute; overflow: hidden; pointer-events: none; color: transparent; border-style: solid; border-color: transparent; z-index: 0; }
+  .spellback u { text-decoration: underline wavy #ff4d5e; text-decoration-skip-ink: none; text-underline-offset: 3px; color: transparent; }
+  html:not([data-look="studio"]) .mnl button, html:not([data-look="studio"]) #spellMenu button { border: 0; background: transparent; height: 30px; border-radius: 6px; }
+  html:not([data-look="studio"]) .mnl button:hover, html:not([data-look="studio"]) #spellMenu button:hover { background: color-mix(in srgb, var(--leader) 18%, transparent); }
+  html:not([data-look="studio"]) .mnb { height: 30px; border: 0; }
 </style>
 </head>
 <body>
@@ -696,6 +722,7 @@
   <!-- ===== app bar (PC): brand, where you are, what is running, quick buttons ===== -->
   <header class="appbar" id="appbar">
     <div class="ab-brand"><span class="logo" aria-hidden="true"></span><b>ShortsForge</b></div>
+    <nav class="menubar" id="menubar" aria-label="Menus"></nav>
     <div class="ab-where"><span id="abView">Create</span><span class="ab-sep">/</span><span id="abProject" class="ab-project">No project open</span></div>
     <span class="ab-status" id="abStatus" role="status">Ready</span>
     <div class="ab-actions">
@@ -1406,6 +1433,91 @@
   function applyLook(v) { v = LOOKS.includes(v) ? v : 'nova'; document.documentElement.dataset.look = v; }   // Nova is the default; "studio" is the old raised-button look
   applyLook(store.get('sf-look'));
 
+
+  // ---- menu bar (File / Edit / View / Clip / Sequence / Effects / Window / Help), like NovaCut ----
+  // WHY: you asked for NovaCut's menu bar. Each item simply presses a button that already exists
+  //      (or opens a screen), so there is no second copy of any logic to keep in sync.
+  // HOW TO IMPROVE: show each item's shortcut next to its name by reading the shortcut list.
+  (function menus() {
+    const bar = $('#menubar'); if (!bar) return;
+    const press = sel => () => { const b = $(sel); if (b && !b.disabled) b.click(); else toast('Open the Editor first.'); };
+    const edit = sel => () => { setView('editor'); setTimeout(press(sel), 150); };
+    const lib = name => () => { setView('editor'); setTimeout(() => { const b = $(`[data-lib="${name}"]`); if (b) b.click(); }, 150); };
+    const MENUS = {
+      File: [['New sequence...', () => { setView('editor'); setTimeout(() => { const b = $('#eSeqNew'); if (b) b.click(); }, 150); }], ['Open a project (Clips)', () => setView('clips')], ['Create from a video', () => setView('create')], '-',
+        ['Export...', edit('#eExport')], ['Settings', () => { const b = $('.open-settings'); if (b) b.click(); }]],
+      Edit: [['Undo', edit('#eUndo')], ['Redo', edit('#eRedo')], '-', ['Split at the red line', edit('#eSplit')], ['Duplicate', edit('#eCopy')], ['Delete', edit('#eDelete')], '-',
+        ['Delete left of the red line', edit('#eDelLeft')], ['Delete right of the red line', edit('#eDelRight')]],
+      View: [['Zoom in', edit('#eZoomIn')], ['Zoom out', edit('#eZoomOut')], ['Fit timeline', edit('#eZoomFit')], ['Snapping on / off', edit('#eSnap')], '-',
+        ['Full screen preview', edit('#eFull')], ['Dark / light', () => { const b = $('.toggle-theme'); if (b) b.click(); }]],
+      Clip: [['Freeze frame', edit('#eFreeze')], ['Group', edit('#eGroup')], ['Compound clip', edit('#eCompound')]],
+      Sequence: [['New timeline in this sequence', edit('#eTlNew')], ['New sequence...', () => { setView('editor'); setTimeout(() => { const b = $('#eSeqNew'); if (b) b.click(); }, 150); }], ['Clear the timeline', edit('#eNew')]],
+      Effects: [['Looks', lib('looks')], ['Text', lib('text')], ['Stickers', lib('stickers')], ['Filters', lib('filters')], ['Effects', lib('effects')], ['Transitions', lib('transitions')], ['Media', lib('media')]],
+      Window: [['Show all panels', () => { setView('editor'); setTimeout(() => { const b = $('#ePanelReset'); if (b) b.click(); }, 150); }], ['Slim sidebar (icons only)', () => { store.set('sf-rail', document.documentElement.dataset.rail === 'icons' ? 'labels' : 'icons'); applyAppearance(); }],
+        ['Show / hide top bar', () => toast('Use Settings > Look > Top bar.')]],
+      Help: [['Keyboard shortcuts', edit('#eKeysHelp')], ['Ask Forge', () => setView('ask')], ['Teach Forge', () => setView('teach')]],
+    };
+    bar.innerHTML = Object.keys(MENUS).map(n => `<div class="mn"><button type="button" class="mnb" aria-haspopup="true" aria-expanded="false">${n}</button><div class="mnl" role="menu" hidden></div></div>`).join('');
+    const close = () => bar.querySelectorAll('.mnl').forEach(l => { l.hidden = true; l.previousElementSibling.setAttribute('aria-expanded', 'false'); });
+    bar.querySelectorAll('.mn').forEach(m => {
+      const name = m.firstChild.textContent, list = m.lastChild;
+      list.innerHTML = MENUS[name].map((it, i) => it === '-' ? '<hr>' : `<button type="button" role="menuitem" data-i="${i}">${esc(it[0])}</button>`).join('');
+      m.firstChild.addEventListener('click', e => { const open = list.hidden; close(); list.hidden = !open; m.firstChild.setAttribute('aria-expanded', String(open)); e.stopPropagation(); });
+      m.firstChild.addEventListener('mouseenter', () => { if (bar.querySelector('.mnl:not([hidden])') && list.hidden) { close(); list.hidden = false; } });
+      list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; close(); MENUS[name][+b.dataset.i][1](); });
+    });
+    document.addEventListener('click', close); document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  })();
+
+  // ---- red wavy underlines while typing ----
+  // WHY: you asked for underlines like a web editor, not only the right-click list.
+  // HOW: when you first click into a text box we wrap it and put a copy of its text behind it
+  //      (same font, same place, invisible letters). Misspelled words in that copy get a red wavy
+  //      underline, so they appear right under the real letters. The server (/api/spell) says which
+  //      words are wrong, a moment after you stop typing.
+  // HOW TO IMPROVE: skip words you already added to a personal dictionary; draw long texts only in view.
+  (function wavy() {
+    const SEL = 'textarea, #dockInput, input.f-title, input[data-f="text"], input[data-spell]';
+    const esc2 = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    function attach(el) {
+      if (el._wavy || el.readOnly || el.disabled) return;
+      // The picture behind is a SIBLING placed just before the box (the box itself is never moved,
+      // so focus, selection and typing are untouched).
+      const back = document.createElement('div'), cs = getComputedStyle(el);
+      back.className = 'spellback'; back.setAttribute('aria-hidden', 'true');
+      back.style.background = cs.backgroundColor; back.style.borderRadius = cs.borderRadius;
+      el.parentNode.insertBefore(back, el);
+      el.style.background = 'transparent'; el.style.position = el.style.position || 'relative'; el.style.zIndex = '1';
+      el._wavy = back;
+      const copy = () => {
+        const c = getComputedStyle(el);
+        ['font', 'letterSpacing', 'lineHeight', 'textIndent', 'textTransform', 'wordSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+         'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'boxSizing', 'textAlign'].forEach(p => { back.style[p] = c[p]; });
+        back.style.left = el.offsetLeft + 'px'; back.style.top = el.offsetTop + 'px';
+        back.style.width = el.offsetWidth + 'px'; back.style.height = el.offsetHeight + 'px';
+        back.style.display = el.offsetParent === null ? 'none' : '';
+        back.style.whiteSpace = el.tagName === 'TEXTAREA' ? 'pre-wrap' : 'pre'; back.style.wordWrap = 'break-word';
+      };
+      let timer = 0, token = 0;
+      const mark = async () => {
+        copy(); const text = el.value, my = ++token;
+        if (text.trim().length < 3) { back.innerHTML = ''; return; }
+        try {
+          const r = await api('/api/spell', { text }); if (my !== token) return;
+          let out = '', at = 0;
+          (r.misspelled || []).forEach(m => { out += esc2(text.slice(at, m.start)) + '<u>' + esc2(text.slice(m.start, m.end)) + '</u>'; at = m.end; });
+          back.innerHTML = out + esc2(text.slice(at)) + '\n';
+          back.scrollTop = el.scrollTop; back.scrollLeft = el.scrollLeft;
+        } catch (e) { back.innerHTML = ''; }
+      };
+      el.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(mark, 350); });
+      el.addEventListener('scroll', () => { back.scrollTop = el.scrollTop; back.scrollLeft = el.scrollLeft; });
+      if (window.ResizeObserver) new ResizeObserver(copy).observe(el);
+      addEventListener('resize', copy); el.addEventListener('focus', copy);
+      copy(); mark();
+    }
+    document.addEventListener('focusin', e => { const el = e.target; if (el.matches && el.matches(SEL)) attach(el); });
+  })();
   // ---- right-click spelling help (Text tab, titles, chat ...) ---------------------------------------------
   // WHY: you asked for spell check with suggestions on right-click, like a web editor.
   // HOW: right-click a word in any text box -> the server's word list (/api/spell) suggests spellings ->

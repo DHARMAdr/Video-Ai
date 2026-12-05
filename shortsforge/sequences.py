@@ -349,7 +349,10 @@ def move_to_timeline(out_dir, target, start: float, end: float, at=None, cut: bo
     goal["segments"][index:index] = pieces
     tabs[dst]["timeline"] = goal
     if cut:
-        source = timeline_ops.remove_range(source, float(start), float(end))
+        try:
+            source = timeline_ops.remove_range(source, float(start), float(end))
+        except ValueError:                       # the range was the whole timeline: leave it empty (moving everything out is fine)
+            source = dict(source, segments=[])
         tabs[src]["timeline"] = source
         item["timeline"] = source
         timeline_ops.Draft(out_dir)._save(source)

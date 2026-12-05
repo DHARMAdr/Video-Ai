@@ -95,3 +95,38 @@ class Words(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MoveEverything(unittest.TestCase):
+    def test_moving_the_whole_timeline_leaves_it_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            video = out / "v.mp4"
+            make_video(video, 6)
+            sequences.add_sequence(out, "S", {"aspect": "9:16", "resolution": 360, "segments": [{"source": str(video), "start": 0, "end": 6}]})
+            sequences.timeline_new(out, "Two")
+            sequences.timeline_switch(out, 1)
+            sequences.move_to_timeline(out, 2, 0, 6, cut=True)
+            rows = sequences.listing(out)["timelines"]
+            self.assertEqual(rows[0]["seconds"], 0)
+            self.assertAlmostEqual(rows[1]["seconds"], 6, delta=0.2)
+
+
+class NewUiPiecesExist(unittest.TestCase):
+    """Cheap guard: the v0.18.1 UI pieces must stay in the shipped files.
+    (Real behaviour was checked in a browser mock; this only stops them being deleted by accident.)"""
+
+    def _read(self, name):
+        from pathlib import Path
+        import shortsforge
+        return (Path(shortsforge.__file__).parent / "app" / "static" / name).read_text(encoding="utf-8")
+
+    def test_page_has_menu_bar_and_underlines(self):
+        html = self._read("index.html")
+        self.assertIn("menubar", html)
+        self.assertIn("spellback", html)
+
+    def test_editor_has_row_drag_and_inspector_groups(self):
+        js = self._read("editor.js")
+        self.assertIn("tl_move", js)
+        self.assertIn("groupInspector", js)
