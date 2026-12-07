@@ -1195,6 +1195,12 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                         via = "ai"
                         reply, actions = ask(state.settings, history, text, toolbox)
                 except AssistantError as exc:
+                    # Keep the failed turn in the saved chat too, so every screen (the Ask Forge tab, the
+                    # editor bar, the phone) shows the same conversation, errors included.
+                    history.append({"role": "user", "text": text, "time": time.time()})
+                    history.append({"role": "assistant", "text": "Sorry, that did not work: " + str(exc),
+                                    "actions": [], "via": "error", "jobs": [], "time": time.time()})
+                    save_chat(state, history)
                     return self._fail(400, str(exc))
                 now = time.time()
                 history.append({"role": "user", "text": text, "time": now})

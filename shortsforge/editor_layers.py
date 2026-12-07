@@ -96,6 +96,11 @@ def clean_overlays(raw) -> list:
                     "similarity": number(item.get("similarity"), 0.18, 0.01, 0.6),
                     "color": colour(item.get("color"), "ffe14d"),
                     "volume": number(item.get("volume"), 0.0, 0.0, 2.0),
+                    # the look of this one clip (each clip has its own, like CapCut)
+                    "brightness": number(item.get("brightness"), 0.0, -0.5, 0.5),
+                    "contrast": number(item.get("contrast"), 1.0, 0.5, 2.0),
+                    "saturation": number(item.get("saturation"), 1.0, 0.0, 3.0),
+                    "clarity": number(item.get("clarity"), 0.0, -1.0, 1.0),
                     "fade_in": number(item.get("fade_in"), 0.0, 0.0, 5.0),
                     "fade_out": number(item.get("fade_out"), 0.0, 0.0, 5.0),
                     "mask": extras.clean_mask(item.get("mask"), number),
@@ -104,6 +109,27 @@ def clean_overlays(raw) -> list:
                     "keyframes": keyframes(item.get("keyframes"), {
                         "x": (base["x"], -0.5, 1.5), "y": (base["y"], -0.5, 1.5),
                         "scale": (base["scale"], 0.03, 3.0)})})
+    return out
+
+
+def look_chain(o: dict) -> list:
+    """ffmpeg pieces for one overlay's own brightness / contrast / saturation / clarity.
+
+    Why not the simple "eq" filter: it throws away see-through pixels (stickers, cut-out people).
+    "lutrgb" and "colorchannelmixer" change the colours and leave the see-through part alone.
+    """
+    out = []
+    b, c, s = o.get("brightness", 0.0), o.get("contrast", 1.0), o.get("saturation", 1.0)
+    if abs(b) > 0.001 or abs(c - 1.0) > 0.001:
+        expr = f"clip((val/maxval-0.5)*{c:.3f}+0.5+{b:.3f},0,1)*maxval"
+        out.append(f"format=rgba,lutrgb=r='{expr}':g='{expr}':b='{expr}'")
+    if abs(s - 1.0) > 0.001:                         # saturation = blend between grey and the colour
+        k = 1.0 - s
+        lr, lg, lb = 0.2126 * k, 0.7152 * k, 0.0722 * k
+        out.append("format=rgba,colorchannelmixer="
+                   f"rr={lr + s:.4f}:rg={lg:.4f}:rb={lb:.4f}:"
+                   f"gr={lr:.4f}:gg={lg + s:.4f}:gb={lb:.4f}:"
+                   f"br={lr:.4f}:bg={lg:.4f}:bb={lb + s:.4f}")
     return out
 
 
@@ -204,6 +230,9 @@ def overlay_graph(overlays: list, video: str, width: int, height: int, first_inp
         x = f"({expression(keys, 'x', start)})" if moving else f"{(keys[0] if keys else o)['x']:.4f}"
         y = f"({expression(keys, 'y', start)})" if moving else f"{(keys[0] if keys else o)['y']:.4f}"
         chain = [f"setpts=PTS-STARTPTS+{start:.3f}/TB", "fps=30"]
+        if o.get("clarity", 0.0) and abs(o["clarity"]) > 0.01 and o["kind"] == "video" and not o["remove_bg"]:
+            chain.append(f"unsharp=5:5:{o['clarity'] * 1.5:.3f}:5:5:0")      # sharper (+) or softer (-)
+        chain += look_chain(o)
         if o["chroma"]:
             chain.append(f"chromakey=0x{o['chroma']}:{o['similarity']:.3f}:0.06")
         chain.append("format=rgba")

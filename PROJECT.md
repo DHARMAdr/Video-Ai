@@ -3,7 +3,7 @@
 > One file with everything: plan, guide, how it works, tests and history.
 > To continue later, give this file and the repo https://github.com/DHARMAdr/Video-Ai to Claude (see Part 7).
 
-Current version: **0.12.0** (Valorant kill finding rebuilt on real footage, black borders handled) | Last updated: **2026-11-29**
+Current version: **0.19.0** (many tracks in one timeline, frame by frame, YouTube / VLC-style player, one shared Forge chat) | Last updated: **2026-12-07**
 
 **Contents:** 1 Overview - 2 Project plan - 3 User guide - 4 How it is built - 5 Test status - 6 History - 7 Resume prompt
 
@@ -393,6 +393,13 @@ The editor timeline shows film strips and sound waves.
 - **Ask Forge**: write normally ("could you please trim clip 2 from 2 to 6"); typos are fixed when possible. Right-click a word in a text box for spelling.
 - **Portable zip**: unzip everything, double-click `Start-ShortsForge.bat`. The installer is the easy way.
 
+### What is new in v0.19 (how to use it)
+- **Tracks**: click "Add track" (Video / Sound / Text). The new row appears above the chosen one. Click a row's name to choose it: new videos, texts and sounds go there. Each row has lock, eye (hide), speaker (mute) and a menu (rename, move, volume, draw on top, delete).
+- **Put a part of your video on another row**: drag a piece onto another row (V1 stays whole), or mark a range with I and O and press "Extract range".
+- **Frame by frame**: the frame button (Alt+F) in the edit tools. Use the arrows, the wheel over the picture or the step buttons; "Split here" cuts exactly.
+- **Player**: click the picture to play / pause, double click for full screen, then use the arrow keys like in VLC.
+- **Ask Forge** shows everything you said to Forge in the editor, and the other way round.
+
 ### Assistant
 **Setting up the assistant (Settings, bottom-left on PC, gear icon on phone)**
 - **Option 0, built in (new in v0.6.0), free and offline:** choose **Built-in**, keep **Qwen3.5 9B** (for an
@@ -632,7 +639,8 @@ Newer parts: `topics.py` (topic changes), `follow.py` (moving crop), `find/` (fi
 | `shortsforge/report.py` | NEW v0.15.0: error log, Activity data, the copyable error report (secrets hidden) |
 | `shortsforge/app/static/icons.js` | NEW v0.15.0: Lucide icons (ISC licence) + tooltip box with shortcut keys; `data-icon`, `data-tip`, `data-key`, class `ico` |
 | `shortsforge/app/router_editor.py` | NEW v0.14.0: editor/settings commands understood without any AI ("cut 2 to 6 minutes") |
-| `shortsforge/editor_layers.py` | NEW v0.9.0: overlays, stickers, green screen, keyframes, extra sounds |
+| `shortsforge/editor_layers.py` | NEW v0.9.0: overlays, stickers, green screen, keyframes, extra sounds (v0.19: per-clip look) |
+| `shortsforge/tracks.py` | NEW v0.19.0: what a track's hide / mute / volume / layer mean when the video is made |
 | `tests/test_find.py` | NEW v0.9.0: finder tests on a drawn game video, safety tests |
 | `shortsforge/picture.py` | NEW v0.12.0: finds the game picture inside black borders; all kill-feed measures use it |
 | `tests/test_picture.py` | NEW v0.12.0: borders, and kills in a drawn vertical video |
@@ -981,6 +989,19 @@ Real-ESRGAN, approved plugins, web how-to research stay pending.
 
 **v0.18.0 (2026-12-05)** - the 9-item note plus the portable fix, see Part 2d for each item and its honest limits. New files: `app/fuzzy.py`, `app/winfix.py`, `packaging/Start-ShortsForge.bat`, `packaging/PORTABLE-README.txt`, three `test_v018_*` files. New routes: `/api/clip_title`, `/api/shots_editor`, `/api/combined_delete`, `/api/save_combined`, `/api/media_used`, `/api/thumb`, `/api/spell`, seq action `tl_move`. Bugs found while testing: `voice.js` had a syntax error (a comment swallowed the rest of a line) so the mic buttons never worked; a second mic icon was drawn; undefined accent colour made selected tabs unreadable. Browser mock `mock18.py` (35 checks) passes.
 
+**v0.18.1 (2026-12-05)** - drag a piece onto another timeline row (Ctrl/Cmd = copy); red wavy spelling underlines while typing (right-click still offers fixes); NovaCut-style menu bar; inspector grouped into collapsible sections; fix: moving the only piece to another timeline no longer errors.
+
+**v0.19.0 (2026-12-07)** - the "multi-track" note. What changed and where:
+- **Many tracks in ONE timeline** (not a second timeline). `line.tracks` = rows top to bottom `{id, name, locked, hidden, muted, volume, layer}`; `main` is V1 (the joined pieces). Overlays, texts and sounds carry `track`. Any row can hold any mix. Rows: add (Video / Sound / Text, new row goes above the chosen one), rename (double click), lock, hide, mute, volume, move up/down, draw on top / underneath (`layer`, separate from the row order), delete (undo brings it back). New files: `shortsforge/tracks.py` (what hidden / muted / volume / layer mean when exporting; `editor.clean` calls `tracks.apply` first). Window code: `ensureTracks`, `laneItems`, `headHtml`, `trackMenu`, `newTrack` in `editor.js`.
+- **Drag a clip to another row** with a dashed drop box and a highlighted row; a main piece dropped on another row becomes a clip there (a silent copy, V1 stays whole; Shift = take it out of V1) and is sized to cover the picture. **Extract range** (button, Alt+E, Edit menu) does the same for the I/O range or the selected piece. Alt+Up / Alt+Down moves the selected clip one row.
+- **Per-clip look**: overlays now have brightness, contrast, colour and clarity (preview: CSS filter; export: `editor_layers.look_chain`, which keeps see-through pixels); main pieces got clarity (`unsharp`).
+- **Frame by frame** mode (button, Alt+F): step buttons (hold to scrub), `,` `.` keys, mouse wheel on the picture, frame counter, split / mark in / mark out buttons.
+- **Player like YouTube / VLC**: click = play / pause, double click = full screen; after a click the picture has the keyboard: Left/Right 5 s (Shift 1 s, Alt 10 s, Ctrl 1 min), Up/Down volume, Space/K, F, M, `[` `]` speed.
+- **Chat unified**: the saved chat on the server is the only truth. Every screen re-syncs (`syncChat`) when opened, on focus and every 4 s; a failed AI turn is now saved too (`server.py`), so the editor bar and the Ask Forge tab always show the same conversation.
+- **Look**: Settings -> Look -> Icon size (Small is the new default, like CapCut); toolbars shrink and wrap by themselves when a panel is narrow (container queries); the timeline is resizable from its bottom corner.
+- Tests: `tests/test_v019_tracks.py` (+1 in `test_assistant.py`); browser mocks mock18/19/20 and chat1 (kept outside the repo).
+- **Honest limits**: the main row (V1) can be locked and muted but not hidden; texts are always drawn above pictures (a text track's layer does nothing); overlays play at normal speed (a sped-up piece dropped on a track loses its speed); "clarity" shows only in the export, not in the live preview; the share link to the ChatGPT chat could not be read (only the page title came back), so the design follows the written description and the CapCut screenshots. Windows window, microphone and the portable run are untested by me. Kill detection, `pipeline.py` and the game files were not touched.
+
 *(Add a new line here every time something changes.)*
 
 ---
@@ -991,11 +1012,3 @@ Real-ESRGAN, approved plugins, web how-to research stay pending.
 > Then implement: **[phase / bug + error text]**. Keep the simple-English WHY / HOW / HOW TO IMPROVE comments,
 > run the tests and add tests for new things, update PROJECT.md, push to main, run "Build Windows app", tell me
 > when it is green and where to download it, and say honestly what was not tested.
-
-
-### v0.18.1
-- Drag a timeline piece onto another row to move it (Ctrl/Cmd = copy).
-- Red wavy underlines under misspelled words while typing (boxes: text areas, Ask AI, titles, text fields); right-click still gives suggestions.
-- NovaCut-style menu bar in the app bar; inspector controls grouped in collapsible sections.
-- Fix: moving the only piece to another timeline no longer errors.
-- Tests: `MoveEverything` in tests/test_v018_editor.py; browser mocks mock18/mock19 (not in repo).

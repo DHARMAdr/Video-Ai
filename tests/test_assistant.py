@@ -180,6 +180,18 @@ class Chat(Base):
         self.assertEqual(code, 400)
         self.assertIn("API key", data["error"])
 
+    def test_failed_turn_is_saved_so_every_screen_agrees(self):
+        # v0.19: a message sent from the editor bar that fails must still show up in the Ask Forge tab.
+        self.call("/api/settings", {"provider": "anthropic", "anthropic": {
+            "api_key": "sk-bad", "model": "m", "base_url": self.ai_url + "/v1/messages"}})
+        self.call("/api/chat/clear", {})
+        code, _ = self.call("/api/chat", {"text": "cut my video"})
+        self.assertEqual(code, 400)
+        code, saved = self.call("/api/chat")
+        self.assertEqual([m["role"] for m in saved["messages"]], ["user", "assistant"])
+        self.assertEqual(saved["messages"][0]["text"], "cut my video")
+        self.assertIn("Sorry", saved["messages"][1]["text"])
+
     def test_openai_tool_loop(self):
         self.configure("openai")
         code, data = self.call("/api/chat", {"text": "tell me about my projects"})

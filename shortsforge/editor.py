@@ -37,6 +37,7 @@ from pathlib import Path
 from . import editor_extras as extras
 from . import editor_layers as layers
 from . import ingest, matting, progress
+from . import tracks as trk
 
 # (0, 0) means "the same shape as the first video" (see canvas_size). A typed size like "1280x720" is
 # also accepted as a shape (see parse_custom) so you can ask for any size by hand.
@@ -178,6 +179,7 @@ def _range(raw):
 
 def clean(timeline: dict) -> dict:
     """A safe copy of the timeline. Raises ValueError with a message you can show."""
+    timeline = trk.apply(timeline)                           # hidden / muted / layer settings of the tracks
     segments = []
     for raw in (timeline.get("segments") or [])[:MAX_SEGMENTS]:
         if raw.get("disabled"):                              # switched off with the V key
@@ -204,6 +206,7 @@ def clean(timeline: dict) -> dict:
             "brightness": _num(raw.get("brightness"), 0.0, -0.3, 0.3),
             "contrast": _num(raw.get("contrast"), 1.0, 0.5, 2.0),
             "saturation": _num(raw.get("saturation"), 1.0, 0.0, 3.0),
+            "clarity": _num(raw.get("clarity"), 0.0, -1.0, 1.0),      # sharper (+) or softer (-)
             "zoom": _num(raw.get("zoom"), 1.0, 1.0, 4.0),
             "pan_x": _num(raw.get("pan_x"), 0.0, -1.0, 1.0),
             "pan_y": _num(raw.get("pan_y"), 0.0, -1.0, 1.0),
@@ -304,6 +307,8 @@ def segment_filter(seg: dict, width: int, height: int, fit: str, bar: str = "000
     if (seg["brightness"], seg["contrast"], seg["saturation"]) != (0.0, 1.0, 1.0):
         after.append(f"eq=brightness={seg['brightness']:.3f}:contrast={seg['contrast']:.3f}"
                      f":saturation={seg['saturation']:.3f}")
+    if abs(seg.get("clarity", 0.0)) > 0.01:                  # clarity: sharpen or soften
+        after.append(f"unsharp=5:5:{seg['clarity'] * 1.5:.3f}:5:5:0")
     effect, d = seg["effect"], max(length, 0.1)
     grow = {"zoom in": f"1+0.25*min(t/{d:.3f},1)", "zoom out": f"1.25-0.25*min(t/{d:.3f},1)",
             "zoom punch": "1+0.22*max(0,1-t/0.45)"}.get(effect)

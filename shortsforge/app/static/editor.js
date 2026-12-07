@@ -15,8 +15,8 @@
 (() => {
   const SF = window.SF, $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], esc = SF.esc;
   const video = $('#eVideo'), layers = $('#eLayers'), tracks = $('#eTracks'), scroller = $('#eScroll');
-  const EMPTY = () => ({ aspect: '9:16', fit: 'crop', resolution: 1080, fps: 30, transition: { type: 'none', seconds: 0.5 }, segments: [], outputs: [], overlays: [], texts: [], audio: [], music: null, range: null });
-  const SEG = { speed: 1, volume: 1, filter: 'none', effect: 'none', brightness: 0, contrast: 1, saturation: 1, zoom: 1, pan_x: 0, pan_y: 0, rotate: 0, mirror: false, reverse: false, fade_in: 0, fade_out: 0, freeze: 0, disabled: false, keyframes: [], curve: '', bg: '', mask: null };
+  const EMPTY = () => ({ aspect: '9:16', fit: 'crop', resolution: 1080, fps: 30, transition: { type: 'none', seconds: 0.5 }, segments: [], outputs: [], overlays: [], texts: [], audio: [], tracks: [], music: null, range: null });
+  const SEG = { speed: 1, volume: 1, filter: 'none', effect: 'none', brightness: 0, contrast: 1, saturation: 1, clarity: 0, zoom: 1, pan_x: 0, pan_y: 0, rotate: 0, mirror: false, reverse: false, fade_in: 0, fade_out: 0, freeze: 0, disabled: false, keyframes: [], curve: '', bg: '', mask: null };
   const CSS = { 'black and white': 'grayscale(1)', warm: 'sepia(.25) saturate(1.2)', cool: 'hue-rotate(10deg) saturate(.95)', vivid: 'saturate(1.55) contrast(1.1)',
     cinematic: 'contrast(1.12) saturate(.92)', vintage: 'sepia(.45) contrast(.95)', faded: 'contrast(.85) saturate(.75) brightness(1.06)', sepia: 'sepia(1)', negative: 'invert(1)' };
   const BLEND_CSS = { screen: 'screen', add: 'plus-lighter', lighten: 'lighten', difference: 'difference', multiply: 'multiply', darken: 'darken', overlay: 'overlay', 'soft light': 'soft-light' };
@@ -53,6 +53,49 @@
     return groups.size ? everyItem().filter(x => picked.some(p => p.item === x.item) || groups.has(x.item.group)) : picked;
   };
   const withGroup = item => item.group ? everyItem().filter(x => x.item.group === item.group).forEach(x => extra.add(x.item)) : null;
+
+  // ---- tracks (v0.19) ----------------------------------------------------------------------
+  // One timeline = many rows ("tracks"), like CapCut. line.tracks is the list of rows from top to bottom:
+  //   { id, name, locked, hidden, muted, volume, layer }
+  // "main" is the first video row (the pieces joined one after another). Any other row can hold ANY mix of
+  // overlays (pictures, videos, stickers), texts and sounds: every such item has item.track = the row id.
+  // "layer" decides which row is drawn on top of which in the result. It is separate from the ORDER of the
+  // rows on screen, so a row can sit low on screen and still cover the others.
+  // To improve: let the main row be hidden too; drag rows to reorder them (today: menu, Move up / down).
+  const KIND_DEFAULT = { o: 'ov', t: 'tx', a: 'snd' };
+  const trackBase = (id, name, layer) => ({ id, name, layer, locked: false, hidden: false, muted: false, volume: 1 });
+  let activeTrack = 'main';                   // new things are added to this row
+  let frameMode = false;                      // frame by frame mode (see setFrameMode)
+  const trk = id => (line.tracks || []).find(t => t.id === id);
+  const trkOf = (k, item) => k === 'v' ? trk('main') : (trk(item && item.track) || trk(KIND_DEFAULT[k]));
+  const lockedItem = (k, item) => !!(trkOf(k, item) || {}).locked;
+  function ensureTracks() {                   // runs on every draw: older drafts and new timelines get their rows here
+    if (!Array.isArray(line.tracks)) line.tracks = [];
+    if (!line.tracks.length) line.tracks = [trackBase('tx', 'T1', 3), trackBase('ov', 'V2', 2), trackBase('main', 'V1', 0), trackBase('snd', 'A1', 1)];
+    if (!trk('main')) line.tracks.push(trackBase('main', 'V1', 0));
+    line.tracks.forEach((t, n) => {
+      t.name = String(t.name || t.id).slice(0, 40); t.layer = Number.isFinite(+t.layer) ? +t.layer : n;
+      t.volume = Number.isFinite(+t.volume) ? +t.volume : 1; t.locked = !!t.locked; t.hidden = !!t.hidden && t.id !== 'main'; t.muted = !!t.muted;
+    });
+    for (const k of ['t', 'o', 'a']) for (const item of line[LIST[k]]) {
+      if (trk(item.track)) continue;
+      const id = KIND_DEFAULT[k];
+      if (!trk(id)) {                         // a default row that was deleted comes back only when something needs it
+        const main = line.tracks.findIndex(t => t.id === 'main');
+        line.tracks.splice(k === 't' ? 0 : k === 'o' ? Math.max(0, main) : line.tracks.length, 0, trackBase(id, k === 't' ? 'T1' : k === 'o' ? 'V2' : 'A1', k === 't' ? 3 : k === 'o' ? 2 : 1));
+      }
+      item.track = id;
+    }
+    if (!trk(activeTrack)) activeTrack = 'main';
+  }
+  function dest(k) {                          // the row a new item goes to: the chosen row, else the usual one for that kind
+    const T = trk(activeTrack);
+    if (T && T.id !== 'main' && !T.locked) return T.id;
+    const d = trk(KIND_DEFAULT[k]);
+    if (d && !d.locked) return d.id;
+    const free = (line.tracks || []).find(t => t.id !== 'main' && !t.locked);
+    return free ? free.id : KIND_DEFAULT[k];
+  }
 
   // ---- history and saving ------------------------------------------------------------------
   function remember() { undo.push(JSON.stringify(line)); if (undo.length > 100) undo.shift(); redo = []; }
@@ -93,7 +136,7 @@
         video.style.objectFit = line.fit === 'crop' ? 'cover' : 'contain';
         video.style.objectPosition = `${50 + 50 * k.pan_x}% ${50 + 50 * k.pan_y}%`;
         video.playbackRate = Math.min(16, Math.max(0.1, (s.curve ? (s.end - s.start) / o.len : s.speed) * speed));
-        video.volume = Math.min(1, s.volume) * vol; video.muted = muted;
+        const M = trk('main') || {}; video.volume = Math.min(1, s.volume * (M.volume === undefined ? 1 : M.volume)) * vol; video.muted = muted || !!M.muted;
         if (playing && !s.freeze && !s.reverse) video.play().catch(() => {}); else video.pause();
       }
     }
@@ -135,24 +178,30 @@
     if (!showingResult) {
       line.overlays.forEach((o, i) => {
         if (now < o.start || now > o.end) return;
+        const T = trkOf('o', o) || {};
+        if (T.hidden) return;                                       // a hidden track is not shown (or exported)
         const el = element(o.kind + o.source + i + o.color, () => {
           if (o.kind === 'sticker') { const d = document.createElement('div'); d.innerHTML = `<svg viewBox="0 0 100 100" width="100%" style="display:block;fill:#${esc(o.color)};stroke:#${esc(o.color)}">${STICKER[o.source]}</svg>`; return d; }
           const m = document.createElement(o.kind === 'image' ? 'img' : 'video'); m.src = fileUrl(o.source); if (o.kind === 'video') m.playsInline = true; return m;
         });
         const k = valueAt(o, now - o.start, { x: o.x, y: o.y, scale: o.scale });
-        Object.assign(el.style, { left: k.x * 100 + '%', top: k.y * 100 + '%', width: k.scale * 100 + '%', opacity: o.opacity, mixBlendMode: BLEND_CSS[o.blend] || 'normal', transform: `translate(-50%,-50%) rotate(${o.rotate}deg) scaleX(${o.mirror ? -1 : 1})` });
+        Object.assign(el.style, { left: k.x * 100 + '%', top: k.y * 100 + '%', width: k.scale * 100 + '%', opacity: o.opacity, mixBlendMode: BLEND_CSS[o.blend] || 'normal', transform: `translate(-50%,-50%) rotate(${o.rotate}deg) scaleX(${o.mirror ? -1 : 1})`,
+          filter: `brightness(${1 + (o.brightness || 0)}) contrast(${o.contrast === undefined ? 1 : o.contrast}) saturate(${o.saturation === undefined ? 1 : o.saturation})`,
+          zIndex: String(10 + Math.round((T.layer || 0) * 10)) });                 // the track's layer decides who covers whom
         if (o.kind === 'video') {
           const want = o.src_start + now - o.start;
           if (Math.abs(el.currentTime - want) > 0.3) el.currentTime = want;
-          el.muted = !o.volume || muted; if (playing) el.play().catch(() => {}); else el.pause();
+          el.muted = !o.volume || muted || !!T.muted; el.volume = Math.min(1, o.volume * (T.volume === undefined ? 1 : T.volume)) * vol;
+          if (playing) el.play().catch(() => {}); else el.pause();
         }
         el.dataset.k = 'o'; el.dataset.i = i; shown.push(el);
       });
       line.texts.forEach((t, i) => {
         if (now < t.start || now > t.end) return;
+        if ((trkOf('t', t) || {}).hidden) return;
         const el = element('text' + i, () => document.createElement('div'));
         el.className = 'etext'; el.textContent = t.text;
-        Object.assign(el.style, { left: t.x * 100 + '%', top: t.y * 100 + '%', color: t.color, fontSize: t.size / 19.2 + 'cqh', background: t.style === 'box' ? 'rgba(0,0,0,.7)' : 'transparent' });
+        Object.assign(el.style, { left: t.x * 100 + '%', top: t.y * 100 + '%', color: t.color, fontSize: t.size / 19.2 + 'cqh', background: t.style === 'box' ? 'rgba(0,0,0,.7)' : 'transparent', zIndex: '1000' });
         el.dataset.k = 't'; el.dataset.i = i; shown.push(el);
       });
     }
@@ -161,11 +210,12 @@
     shown.forEach(el => { if (el.parentNode !== layers) layers.appendChild(el); });
     line.audio.forEach((a, i) => {
       const el = element('audio' + a.path + i, () => new Audio(fileUrl(a.path)));
-      const on = playing && !showingResult && now >= a.start && now <= a.end;
+      const T = trkOf('a', a) || {};
+      const on = playing && !showingResult && now >= a.start && now <= a.end && !T.hidden;
       if (!on) return el.pause();
       const want = a.src_start + now - a.start;
       if (Math.abs(el.currentTime - want) > 0.4) el.currentTime = want;
-      el.volume = Math.min(1, a.volume) * vol; el.muted = muted; el.play().catch(() => {});
+      el.volume = Math.min(1, a.volume * (T.volume === undefined ? 1 : T.volume)) * vol; el.muted = muted || !!T.muted; el.play().catch(() => {});
     });
   }
   // drag text and overlays on the picture
@@ -173,6 +223,7 @@
     const el = e.target.closest('[data-k]'); if (!el) return;
     sel = { k: el.dataset.k, i: +el.dataset.i }; draw();
     const item = current(), box = layers.getBoundingClientRect();
+    if (item && lockedItem(sel.k, item)) return SF.toast('This track is locked. Click its lock to unlock it.');
     let moved = false;
     const move = ev => {
       if (!moved) { remember(); moved = true; }
@@ -218,17 +269,34 @@
     const item = line[LIST[k]][i], width = Math.max(18, (b - a) * pps);
     const on = (sel && sel.k === k && sel.i === i) || extra.has(item);
     const inside = k === 'v' ? film(item, width) : k === 'a' ? wave(item, width) : '';
-    return `<div class="item${on ? ' sel' : ''}${cls}" data-k="${k}" data-i="${i}" style="left:${a * pps}px;width:${width}px;top:${3 + row * 30}px" title="${esc(label)}">${inside}<i class="l"></i>${esc(label)}<i class="r"></i></div>`;
+    return `<div class="item${on ? ' sel' : ''}${cls}${lockedItem(k, item) ? ' lock' : ''}" data-k="${k}" data-i="${i}" style="left:${a * pps}px;width:${width}px;top:${3 + row * 30}px" title="${esc(label)}">${inside}<i class="l"></i>${esc(label)}<i class="r"></i></div>`;
   }
-  // Items that overlap in time get their own row, so none of them hides another.
-  function lane(title, k, list, until, label) {
-    const ends = [], html = list.map((x, i) => {
-      let row = ends.findIndex(end => end <= x.start + 0.001);
+  // Everything that sits on one track (texts, overlays and sounds mixed). Items that overlap in time get their
+  // own sub-row, so none of them hides another.
+  function laneItems(T) {
+    const list = [];
+    for (const k of ['t', 'o', 'a']) line[LIST[k]].forEach((item, i) => { if (item.track === T.id) list.push({ k, i, item }); });
+    list.sort((p, q) => p.item.start - q.item.start);
+    const until = x => x.k === 'a' ? Math.min(x.item.end, Math.max(total(), x.item.start + 1)) : x.item.end;
+    const label = x => x.k === 't' ? x.item.text : x.k === 'o' ? (x.item.kind === 'sticker' ? x.item.source : name(x.item.source)) : name(x.item.path);
+    const ends = [];
+    const html = list.map(x => {
+      let row = ends.findIndex(end => end <= x.item.start + 0.001);
       if (row < 0) row = ends.length;
       ends[row] = until(x);
-      return bar(k, i, x.start, until(x), label(x), '', row);
+      return bar(x.k, x.i, x.item.start, until(x), label(x), '', row);
     }).join('');
-    return `<div class="track" style="height:${Math.max(1, ends.length) * 30 + 4}px"><em>${title}</em>${html}</div>`;
+    return { html, rows: ends.length };
+  }
+  const ic = n => SF.icons.svg(n);
+  function headHtml(T, h) {
+    const main = T.id === 'main', nm = esc(T.name);
+    return `<div class="thead${T.hidden ? ' off' : ''}" data-tr="${esc(T.id)}" aria-current="${activeTrack === T.id}" style="height:${h}px" title="${nm}: click to choose this row (new things are added to the chosen row). Double-click the name to rename.">` +
+      `<span class="tn">${nm}</span>` +
+      `<button type="button" data-ta="lock" aria-pressed="${T.locked}" aria-label="Lock ${nm}" title="${T.locked ? 'Unlock this track' : 'Lock this track: nothing on it can be moved or cut'}">${ic(T.locked ? 'lock' : 'lock-open')}</button>` +
+      (main ? '' : `<button type="button" data-ta="hide" aria-pressed="${T.hidden}" aria-label="Hide ${nm}" title="${T.hidden ? 'Show this track again' : 'Hide this track (it is also left out of the result)'}">${ic(T.hidden ? 'eye-off' : 'eye')}</button>`) +
+      `<button type="button" data-ta="mute" aria-pressed="${T.muted}" aria-label="Mute ${nm}" title="${T.muted ? 'Unmute this track' : 'Mute this track'}">${ic(T.muted ? 'volume-x' : 'volume-2')}</button>` +
+      `<button type="button" data-ta="menu" aria-label="More for ${nm}" title="Rename, move, volume, delete">${ic('ellipsis')}</button></div>`;
   }
   function draw() {
     const width = Math.max(scroller.clientWidth - 2, (total() + 5) * pps);
@@ -236,13 +304,19 @@
     let ruler = '';
     for (let t = 0; t * pps < width; t += every) ruler += `<span style="left:${t * pps}px">${SF.tc(t)}</span>`;
     const mark = line.range ? `<div class="mark" style="left:${line.range.in * pps}px;width:${Math.max(0, line.range.out - line.range.in) * pps}px"></div>` : '';
+    ensureTracks();
     tracks.style.width = width + 'px';
-    tracks.innerHTML = `<div class="ruler">${ruler}</div>${mark}` +
-      lane('Text', 't', line.texts, t => t.end, t => t.text) +
-      lane('Overlay', 'o', line.overlays, o => o.end, o => o.kind === 'sticker' ? o.source : name(o.source)) +
-      `<div class="track"><em>Video</em>${layout().map((o, i) => bar('v', i, o.at, o.at + o.len, (o.s.freeze ? '❄ ' : '') + name(o.s.source), o.s.disabled ? ' off' : '')).join('')}</div>` +
-      lane('Sound', 'a', line.audio, a => Math.min(a.end, Math.max(total(), a.start + 1)), a => name(a.path)) +
-      '<div class="playhead"></div>';
+    const rows = [], heads = [];
+    line.tracks.forEach(T => {
+      let html, n = 1;
+      if (T.id === 'main') html = layout().map((o, i) => bar('v', i, o.at, o.at + o.len, (o.s.freeze ? '❄ ' : '') + name(o.s.source), o.s.disabled ? ' off' : '')).join('');
+      else { const r = laneItems(T); html = r.html; n = r.rows; }
+      const h = Math.max(1, n) * 30 + 4;
+      rows.push(`<div class="track${T.locked ? ' locked' : ''}${T.hidden ? ' hid' : ''}" data-tr="${esc(T.id)}" style="height:${h}px">${html}</div>`);
+      heads.push(headHtml(T, h));
+    });
+    tracks.innerHTML = `<div class="ruler">${ruler}</div>${mark}` + rows.join('') + '<div class="playhead"></div>';
+    $('#eHeads').innerHTML = '<div class="thspace"></div>' + heads.join('');
     $('#eTotal').textContent = line.segments.length ? `${round(mainLength())} s` : 'The timeline is empty. Add a video.';
     $('#eAspect').value = line.aspect; $('#eFit').value = line.fit; $('#eBar').value = line.bar_color || 'black'; $('#eBarBox').hidden = line.fit !== 'bars'; $('#eTrans').value = line.transition.type; $('#eTransSec').value = line.transition.seconds;
     $('#eRes').value = line.resolution; $('#eFps').value = line.fps;
@@ -278,6 +352,10 @@
     const total = showingResult ? video.duration || 0 : mainLength();
     $('#eTime').textContent = SF.tc(now) + ' / ' + SF.tc(total);
     if (document.activeElement !== $('#eSeek')) $('#eSeek').value = total ? Math.round(1000 * now / total) : 0;
+    if (frameMode) {                                   // frame by frame: show which frame this is
+      const n = Math.round(now / frameLen());
+      $('#eFrameNo').textContent = 'Frame ' + n + '  ' + SF.tc(now); $('#eFNo').textContent = 'Frame ' + n;
+    }
   }
   function snapTo(t, skip) {
     if (!snap) return t;
@@ -306,15 +384,32 @@
     }
     if (!extra.has(item)) extra.clear();
     sel = { k, i }; withGroup(item);
+    activeTrack = k === 'v' ? 'main' : (item.track || activeTrack);      // clicking a clip chooses its row
+    const locked = lockedItem(k, item);
     if (mode === 'split') { seek(timeAt(e)); return split(); }
     const x0 = e.clientX, y0 = e.clientY, before = JSON.stringify(line), orig = { ...item }, [from] = span(k, item);
+    let target = null, ghost = null;               // the row under the pointer while dragging (null = none / not allowed)
+    const dropOn = ev => {                         // which row would the clip land on? Shows a dashed box there.
+      el.style.pointerEvents = 'none';
+      const under = document.elementFromPoint(ev.clientX, ev.clientY), row = under && under.closest ? under.closest('.track') : null;
+      el.style.pointerEvents = '';
+      const T = row && trk(row.dataset.tr);
+      target = row && T && !T.locked && !edge && (k === 'v' || T.id !== 'main') ? row : null;
+      $$('.track').forEach(r => r.classList.toggle('drop', r === target));
+      if (target && (k !== 'v' ? target.dataset.tr !== item.track : target.dataset.tr !== 'main')) {
+        if (!ghost) { ghost = document.createElement('div'); ghost.className = 'ghost'; }
+        const at = Math.max(0, snapTo(k === 'v' ? from + (ev.clientX - x0) / pps : item.start, item)), len = k === 'v' ? Math.max(0.2, item.end - item.start) : item.end - item.start;
+        Object.assign(ghost.style, { left: at * pps + 'px', width: Math.max(18, len * pps) + 'px' });
+        if (ghost.parentNode !== target) target.appendChild(ghost);
+      } else if (ghost && ghost.parentNode) ghost.remove();
+    };
     // Moving one of several chosen items moves them all (video pieces keep their order).
-    const group = !edge && k !== 'v' && extra.has(item)
+    const group = !locked && !edge && k !== 'v' && extra.has(item)
       ? chosen().filter(x => x.k !== 'v' && x.item !== item).map(x => ({ item: x.item, start: x.item.start, end: x.item.end })) : [];
     let moved = false;
     const move = ev => {
       const d = (ev.clientX - x0) / pps;
-      if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+      if (!moved && Math.abs(ev.clientX - x0) < 4 && Math.abs(ev.clientY - y0) < 4) return;
       moved = true;
       if (k === 'v') {
         if (edge) {                              // trim a main piece
@@ -323,6 +418,7 @@
           else item.end = round(Math.max(orig.start + 0.2, Math.min(orig.duration || 1e6, orig.end + d * item.speed)));
         } else {
           el.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`;
+          dropOn(ev);
           const row = rowAt(ev);                 // dragging onto another timeline row: light it up
           $$('.tlrow2').forEach(r => r.classList.toggle('drop', r === row && row.getAttribute('aria-current') !== 'true'));
         }
@@ -336,17 +432,26 @@
         else if (edge.className === 'l') item.start = round(Math.min(orig.end - 0.2, Math.max(0, snapTo(orig.start + d, item))));
         else item.end = round(Math.max(orig.start + 0.2, snapTo(orig.end + d, item)));
         el.style.left = item.start * pps + 'px'; el.style.width = Math.max(18, (Math.min(item.end, 600) - item.start) * pps) + 'px';
+        if (!edge) { el.style.transform = `translateY(${ev.clientY - y0}px)`; dropOn(ev); }
       }
     };
     const up = ev => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up);
-      $$('.tlrow2').forEach(r => r.classList.remove('drop'));
+      $$('.tlrow2, .track').forEach(r => r.classList.remove('drop')); if (ghost) ghost.remove();
+      el.style.transform = '';
       if (!moved) return;
       const rowTo = k === 'v' && !edge ? rowAt(ev) : null;
       if (rowTo && rowTo.getAttribute('aria-current') !== 'true') {      // dropped on another timeline: move it there (Ctrl = copy)
         el.style.transform = '';
         const a = from, b = from + lenOf(item), copy = ev.ctrlKey || ev.metaKey;
         return seqDo({ do: 'tl_move', to: rowTo.dataset.tl, start: a, end: b, cut: !copy }, copy ? 'Copied to the other timeline.' : 'Moved to the other timeline (hold Ctrl while dropping to copy instead).');
+      }
+      if (target && k !== 'v' && target.dataset.tr !== item.track) {      // dropped on another track: it moves there
+        item.track = target.dataset.tr; group.forEach(g => { g.item.track = item.track; });
+      }
+      if (target && k === 'v' && target.dataset.tr !== 'main') {          // a main piece dropped on another track becomes a clip there
+        if (!pieceToTrack(item, Math.max(0, round(snapTo(from + (ev.clientX - x0) / pps, null))), target.dataset.tr, ev.shiftKey)) draw();
+        return;
       }
       if (k === 'v' && !edge) {                  // drop = new position among the pieces
         const middle = from + lenOf(item) / 2 + (ev.clientX - x0) / pps;
@@ -356,7 +461,8 @@
       }
       undo.push(before); redo = []; changed();
     };
-    addEventListener('pointermove', move); addEventListener('pointerup', up);
+    if (!locked) { addEventListener('pointermove', move); addEventListener('pointerup', up); }
+    else SF.toast('This track is locked. Click its lock to unlock it.');
     // Only mark it as chosen: redrawing here would throw away the bar being dragged.
     if (document.activeElement) document.activeElement.blur();
     tracks.querySelectorAll('.item').forEach(x => x.classList.toggle('sel', x === el || extra.has(line[LIST[x.dataset.k]][+x.dataset.i])));
@@ -395,26 +501,29 @@
   }
   function split() {
     const t = target(); if (!t) return;
+    if (lockedItem(t.k, line[LIST[t.k]][t.i])) return SF.toast('This track is locked. Click its lock to unlock it.');
     remember(); if (!cut(t.k, t.i, now)) { undo.pop(); return SF.toast('Move the red line inside the item first.'); }
     sel = { k: t.k, i: t.i + 1 }; changed();
   }
   function splitAll() {
     remember(); let any = false;
-    for (const k of ['v', 'o', 't', 'a']) for (let i = line[LIST[k]].length - 1; i >= 0; i--) any = cut(k, i, now) || any;
+    for (const k of ['v', 'o', 't', 'a']) for (let i = line[LIST[k]].length - 1; i >= 0; i--) if (!lockedItem(k, line[LIST[k]][i])) any = cut(k, i, now) || any;
     if (!any) { undo.pop(); return; }
     sel = null; changed();
   }
   function cutSide(left) {                       // Q and W: remove what is left / right of the playhead
     const t = target(); if (!t) return;
     const item = line[LIST[t.k]][t.i], [a] = span(t.k, item);
+    if (lockedItem(t.k, item)) return SF.toast('This track is locked. Click its lock to unlock it.');
     remember(); if (!cut(t.k, t.i, now)) { undo.pop(); return; }
     line[LIST[t.k]].splice(left ? t.i : t.i + 1, 1);
     if (left && t.k === 'v') now = a;
     sel = null; changed();
   }
   function remove() {
-    const gone = new Set(chosen().map(x => x.item));
-    if (!gone.size) return SF.toast('Click something on the timeline first.');
+    const all = chosen(), gone = new Set(all.filter(x => !lockedItem(x.k, x.item)).map(x => x.item));
+    if (!all.length) return SF.toast('Click something on the timeline first.');
+    if (!gone.size) return SF.toast('That track is locked. Click its lock to unlock it.');
     edit(() => { for (const name of Object.values(LIST)) line[name] = line[name].filter(x => !gone.has(x)); sel = null; extra.clear(); });
   }
   function copy() { const all = chosen(); if (all.length) clipboard = all.map(x => ({ k: x.k, item: JSON.stringify(x.item) })); }
@@ -454,7 +563,7 @@
     edit(() => {
       const s = o.s, at = line.audio.findIndex(a => a.from === s.source && Math.abs(a.start - o.at) < 0.05);
       if (at >= 0) { line.audio.splice(at, 1); s.volume = 1; return; }
-      line.audio.push({ path: s.source, from: s.source, start: round(o.at), end: round(o.at + o.len), src_start: s.start, volume: s.volume || 1, fade_in: 0, fade_out: 0 });
+      line.audio.push({ path: s.source, from: s.source, start: round(o.at), end: round(o.at + o.len), src_start: s.start, volume: s.volume || 1, fade_in: 0, fade_out: 0, track: dest('a') });
       s.volume = 0;
     });
   }
@@ -554,6 +663,9 @@
     ['Ctrl+D', 'Duplicate selected', () => $('#eCopy').click()], ['F', 'Freeze frame', () => $('#eFreeze').click()], ['Ctrl+0', 'Fit timeline', fit],
     ['Ctrl+Shift+A', 'Select nothing', () => choose([])], ['F1', 'Show the shortcuts', () => $('#eKeysHelp').click()],
     ['Ctrl+Shift+N', 'New timeline in this sequence', () => $('#eTlNew').click()],
+    // v0.19: tracks, frame by frame
+    ['Alt+F', 'Frame by frame mode on / off', () => setFrameMode()], ['Alt+E', 'Extract range to a track', () => extractRange(false)],
+    ['Alt+T', 'Add a video track', () => addTrack('v')], ['Alt+ArrowUp', 'Move the selected clip up one track', () => moveTrack(-1)], ['Alt+ArrowDown', 'Move the selected clip down one track', () => moveTrack(1)], [',', 'Back one frame (any time)', () => stepFrames(-1)], ['.', 'Forward one frame (any time)', () => stepFrames(1)],
     ['Ctrl+I', 'Add video', () => $('#eAdd').click()], ['Ctrl+N', 'New project', () => $('#eNew').click()], ['Ctrl+E', 'Export', () => $('#eExport').click()],
   ];
   const keyName = e => {
@@ -589,7 +701,7 @@
       tip: v.name + (v.sequence ? ' (in ' + v.sequence + ')' : '') + ' - click to add to the timeline', icon: 'film', run: () => add(v.path) })),
     looks: () => Object.keys(LOOKS).map(n => ({ label: n, icon: 'wand-sparkles', tip: 'Apply this look', run: () => edit(() => piecesToChange().forEach(g => Object.assign(g, LOOKS[n]))) })),
     text: () => Object.keys(TITLES).map(n => ({ label: n, icon: 'type', tip: 'Add text in this style at the red line',
-      run: () => edit(() => { line.texts.push({ text: 'Your text', start: round(now), end: round(now + 3), x: 0.5, ...TITLES[n], y: TITLES[n].y }); sel = { k: 't', i: line.texts.length - 1 }; }) })),
+      run: () => edit(() => { line.texts.push({ text: 'Your text', start: round(now), end: round(now + 3), x: 0.5, ...TITLES[n], y: TITLES[n].y, track: dest('t') }); sel = { k: 't', i: line.texts.length - 1 }; }) })),
     stickers: () => (choices ? choices.stickers : []).map(n => ({ label: n, icon: 'smile', tip: 'Add this sticker', run: () => addLayer('sticker', n, { scale: 0.25 }) })),
     filters: () => (choices ? choices.filters : []).map(n => ({ label: n, icon: 'palette', tip: 'Use this filter', run: () => edit(() => piecesToChange().forEach(g => { g.filter = n; })) })),
     effects: () => (choices ? choices.effects : []).map(n => ({ label: n, icon: 'sparkles', tip: 'Use this effect', run: () => edit(() => piecesToChange().forEach(g => { g.effect = n; })) })),
@@ -611,6 +723,221 @@
     const chip = e.target.closest('.chip'); if (chip && libItems[+chip.dataset.i]) libItems[+chip.dataset.i].run();
   });
   SF.editorLibrary = (tab, videos) => { if (videos) knownVideos = videos; if (tab) libTab = tab; drawLib(); };
+
+  // ---- track rows: buttons, menu, adding, moving clips onto a track ---------------------------------------
+  // WHY: you asked for CapCut-like rows inside ONE sequence: add as many video / sound / text rows as you like,
+  // put anything on any row, lock / hide / mute each row, rename and reorder them.
+  // HOW: the heads column (left of the timeline) holds the buttons. Everything is stored in line.tracks (see top).
+  // To improve: drag the heads to reorder rows; per-track colour; a volume line drawn on sound clips.
+  const heads = $('#eHeads');
+  heads.addEventListener('click', e => {
+    const head = e.target.closest('.thead'); if (!head || e.target.closest('input')) return;
+    const T = trk(head.dataset.tr), b = e.target.closest('[data-ta]');
+    if (!T) return;
+    if (!b) { activeTrack = T.id; return paintHeads(); }          // only repaint the highlight: rebuilding would swallow a double click
+    const what = b.dataset.ta;
+    if (what === 'menu') { activeTrack = T.id; return trackMenu(T, b); }
+    activeTrack = T.id;
+    edit(() => { if (what === 'lock') T.locked = !T.locked; if (what === 'hide') T.hidden = !T.hidden; if (what === 'mute') T.muted = !T.muted; });
+    SF.toast(what === 'lock' ? (T.locked ? T.name + ' is locked.' : T.name + ' is unlocked.') : what === 'hide' ? (T.hidden ? T.name + ' is hidden (also left out of the result).' : T.name + ' is shown.') : (T.muted ? T.name + ' is muted.' : T.name + ' is not muted.'));
+  });
+  const paintHeads = () => heads.querySelectorAll('.thead').forEach(h => h.setAttribute('aria-current', String(h.dataset.tr === activeTrack)));
+  heads.addEventListener('dblclick', e => { const n = e.target.closest('.tn'); if (n) renameTrack(trk(n.closest('.thead').dataset.tr)); });
+  function renameTrack(T) {
+    const head = T && [...heads.querySelectorAll('.thead')].find(h => h.dataset.tr === T.id), label = head && head.querySelector('.tn'); if (!label) return;   // (CSS is the filter table in this file)
+    const input = document.createElement('input'); input.className = 'tnin'; input.value = T.name; input.maxLength = 40; input.setAttribute('aria-label', 'Track name');
+    label.replaceWith(input); input.focus(); input.select();
+    let done = false;
+    const finish = ok => { if (done) return; done = true; const v = input.value.trim(); if (ok && v && v !== T.name) edit(() => { T.name = v.slice(0, 40); }); else draw(); };
+    input.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') finish(true); if (ev.key === 'Escape') finish(false); });
+    input.addEventListener('blur', () => finish(true));
+  }
+  let tmenu = null;
+  const closeMenu = () => { if (tmenu) { tmenu.remove(); tmenu = null; } };
+  addEventListener('pointerdown', e => { if (tmenu && !tmenu.contains(e.target)) closeMenu(); }, true);
+  addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); }, true);
+  scroller.addEventListener('scroll', closeMenu);
+  function popup(anchor, html) {                       // a small menu under a button
+    closeMenu();
+    const m = document.createElement('div'); m.className = 'tmenu'; m.setAttribute('role', 'menu'); m.innerHTML = html;
+    document.body.appendChild(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.left = Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, r.left)) + 'px';
+    m.style.top = Math.max(6, Math.min(innerHeight - m.offsetHeight - 6, r.bottom + 4)) + 'px';
+    tmenu = m; const first = m.querySelector('button:not([disabled])'); if (first) first.focus();
+    return m;
+  }
+  function trackMenu(T, anchor) {
+    const idx = line.tracks.indexOf(T), main = T.id === 'main', n = [...line.overlays, ...line.texts, ...line.audio].filter(x => x.track === T.id).length;
+    const m = popup(anchor,
+      `<button type="button" data-m="rename" role="menuitem">${ic('pencil')} Rename</button>` +
+      `<button type="button" data-m="up" role="menuitem" ${idx === 0 ? 'disabled' : ''}>${ic('chevron-up')} Move row up</button>` +
+      `<button type="button" data-m="down" role="menuitem" ${idx === line.tracks.length - 1 ? 'disabled' : ''}>${ic('chevron-down')} Move row down</button>` +
+      (main ? '' : `<button type="button" data-m="front" role="menuitem">${ic('arrow-up-to-line')} Draw on top of the others</button><button type="button" data-m="back" role="menuitem">${ic('arrow-down-to-line')} Draw underneath the others</button>`) +
+      `<label>${ic('volume-2')} Volume <input type="range" data-m="vol" min="0" max="2" step="0.05" value="${T.volume}" aria-label="Track volume"> <span>${Math.round(T.volume * 100)}%</span></label>` +
+      (main ? '' : `<hr><button type="button" data-m="del" role="menuitem">${ic('trash-2')} Delete this track${n ? ' and its ' + n + ' clip(s)' : ''}</button>`));
+    let first = true;
+    m.addEventListener('input', e => {
+      if (e.target.dataset.m !== 'vol') return;
+      if (first) { remember(); first = false; }
+      T.volume = +e.target.value; e.target.nextElementSibling.textContent = Math.round(T.volume * 100) + '%'; seek(now);
+    });
+    m.addEventListener('change', e => { if (e.target.dataset.m === 'vol') changed(); });
+    m.addEventListener('click', e => {
+      const b = e.target.closest('button[data-m]'); if (!b || b.disabled) return;
+      const what = b.dataset.m; closeMenu();
+      if (what === 'rename') return renameTrack(T);
+      if (what === 'del' && n && !confirm('Delete the track "' + T.name + '" and the ' + n + ' clip(s) on it? Ctrl+Z brings them back.')) return;
+      edit(() => {
+        const i = line.tracks.indexOf(T), swap = j => { [line.tracks[i], line.tracks[j]] = [line.tracks[j], line.tracks[i]]; };
+        if (what === 'up' && i > 0) swap(i - 1);
+        if (what === 'down' && i < line.tracks.length - 1) swap(i + 1);
+        if (what === 'front') T.layer = Math.max(...line.tracks.map(t => t.layer)) + 1;
+        if (what === 'back') T.layer = Math.min(...line.tracks.filter(t => t.id !== 'main').map(t => t.layer)) - 1;
+        if (what === 'del') { for (const name of ['overlays', 'texts', 'audio']) line[name] = line[name].filter(x => x.track !== T.id); line.tracks.splice(i, 1); sel = null; extra.clear(); }
+      });
+    });
+  }
+  // A new empty row above the chosen one. Returns it (call inside edit()).
+  function newTrack(kind) {
+    const letter = { v: 'V', a: 'A', t: 'T' }[kind] || 'V';
+    const used = line.tracks.map(t => new RegExp('^' + letter + '(\\d+)$').exec(t.name)).filter(Boolean).map(m => +m[1]);
+    const idNum = Math.max(0, ...line.tracks.map(t => +String(t.id).replace(/\D/g, '') || 0)) + 1;
+    const T = trackBase('x' + idNum, letter + (Math.max(0, ...used) + 1), Math.max(0, ...line.tracks.map(t => t.layer)) + 1);
+    line.tracks.splice(Math.max(0, line.tracks.findIndex(t => t.id === activeTrack)), 0, T);
+    activeTrack = T.id;
+    return T;
+  }
+  function addTrack(kind) {
+    if (line.tracks.length >= 24) return SF.toast('One timeline can have 24 tracks at most.');
+    edit(() => { newTrack(kind); });
+    SF.toast('New track added above the chosen one. Pick a track (click its name), then add things: they go to the chosen track.');
+  }
+  $('#eAddTrack').addEventListener('click', e => {
+    const m = popup(e.currentTarget, `<button type="button" data-m="v" role="menuitem">${ic('video')} Video track (V2, V3 ...)</button><button type="button" data-m="a" role="menuitem">${ic('music')} Sound track (A2, A3 ...)</button><button type="button" data-m="t" role="menuitem">${ic('type')} Text track (T2, T3 ...)</button><p class="hint" style="margin:4px 8px;max-width:210px">Any track can hold videos, pictures, text and sound. The name is only a hint.</p>`);
+    m.addEventListener('click', ev => { const b = ev.target.closest('button[data-m]'); if (b) { closeMenu(); addTrack(b.dataset.m); } });
+  });
+  // A copy of a main piece as an overlay clip (it plays the same part of the same video).
+  const overlayFrom = (s, at, len, track, takeOut) => ({ kind: 'video', source: s.source, start: round(at), end: round(at + len), src_start: round(s.start), x: 0.5, y: 0.5, scale: 1, opacity: 1, rotate: 0,
+    mirror: !!s.mirror, chroma: '', similarity: 0.18, color: 'ffe14d', volume: takeOut ? (s.volume === undefined ? 1 : s.volume) : 0,   // a copy is silent so the sound is not doubled
+    brightness: s.brightness || 0, contrast: s.contrast === undefined ? 1 : s.contrast, saturation: s.saturation === undefined ? 1 : s.saturation, clarity: s.clarity || 0,
+    fade_in: 0, fade_out: 0, keyframes: [], track });
+  async function fitOverlay(ov) {                      // make it cover the picture the same way the main video does
+    try {
+      const info = await probe(ov.source), src = info.width / info.height, frame = ratioOf(line.aspect);
+      ov.scale = round(Math.min(3, Math.max(0.03, line.fit === 'crop' ? Math.max(1, src / frame) : Math.min(1, src / frame))));
+      changed();
+    } catch (e) { /* keep the first size */ }
+  }
+  function pieceToTrack(s, at, trackId, takeOut) {
+    const T = trk(trackId);
+    if (!T || T.id === 'main') return false;
+    if (s.freeze || s.reverse) { SF.toast('Freeze frames and reversed pieces stay on the main video.'); return false; }
+    const i = line.segments.indexOf(s), len = round(s.end - s.start), ov = overlayFrom(s, at, len, trackId, takeOut);
+    edit(() => {
+      line.overlays.push(ov); if (takeOut) line.segments.splice(i, 1);
+      sel = { k: 'o', i: line.overlays.length - 1 }; extra.clear(); activeTrack = trackId;
+    });
+    fitOverlay(ov);
+    SF.toast(takeOut ? 'Moved onto the track. The main video closed up the gap.' : 'Copied onto the track. Your main video is unchanged (hold Shift while dropping to take it out of the main video).');
+    return true;
+  }
+  // Extract range: the marked range (I and O keys) or the selected main piece becomes clip(s) on a track of its own.
+  function extractRange(takeOut) {
+    let a, b;
+    if (line.range && line.range.out - line.range.in >= 0.2) { a = line.range.in; b = line.range.out; }
+    else if (sel && sel.k === 'v' && layout()[sel.i]) { const o = layout()[sel.i]; a = o.at; b = o.at + o.len; }
+    if (a === undefined) return SF.toast('Mark a range first (I and O keys), or click a video piece.');
+    const picks = layout().filter(o => !o.s.disabled && !o.s.freeze && !o.s.reverse && o.at < b - 0.05 && o.at + o.len > a + 0.05);
+    if (!picks.length) return SF.toast('There is no normal video in that range.');
+    const T0 = trk(activeTrack);
+    if ((!T0 || T0.id === 'main' || T0.locked) && line.tracks.length >= 24) return SF.toast('One timeline can have 24 tracks at most.');
+    let made = [];
+    edit(() => {
+      let T = trk(activeTrack);
+      if (!T || T.id === 'main' || T.locked) T = newTrack('v');
+      made = picks.map(o => {
+        const t1 = Math.max(a, o.at), t2 = Math.min(b, o.at + o.len), ov = overlayFrom(o.s, t1, t2 - t1, T.id, takeOut);
+        ov.src_start = round(o.s.start + (t1 - o.at) * o.s.speed); return ov;
+      });
+      if (takeOut) {
+        for (const t of [b, a]) { const o = layout().find(x => !x.s.disabled && t > x.at + 0.1 && t < x.at + x.len - 0.1); if (o) cut('v', line.segments.indexOf(o.s), t); }
+        line.segments = line.segments.filter(s => { const o = layout().find(x => x.s === s); return !(o && o.at >= a - 0.05 && o.at + o.len <= b + 0.05); });
+      }
+      line.overlays.push(...made); extra = new Set(made); sel = { k: 'o', i: line.overlays.length - 1 };
+    });
+    made.forEach(fitOverlay);
+    SF.toast(takeOut ? 'Taken out of the main video and put on its own track.' : 'Copied onto its own track. The main video is unchanged. Drag the clip, or hold Shift while pressing the button to take it out of the main video.');
+  }
+  $('#eExtract').addEventListener('click', e => extractRange(e.shiftKey));
+  // Keyboard way to change a clip's track (Alt+Up / Alt+Down): the next unlocked row above / below.
+  // A main piece is copied there (like dragging it), so the main video stays whole.
+  function moveTrack(dir) {
+    const t = sel, item = current();
+    if (!t || !item) return SF.toast('Click a clip first.');
+    const from = t.k === 'v' ? line.tracks.findIndex(x => x.id === 'main') : line.tracks.findIndex(x => x.id === item.track);
+    let i = from + dir;
+    while (i >= 0 && i < line.tracks.length && (line.tracks[i].locked || (t.k !== 'v' && line.tracks[i].id === 'main') || (t.k === 'v' && line.tracks[i].id === 'main'))) i += dir;
+    if (i < 0 || i >= line.tracks.length) return SF.toast(dir < 0 ? 'There is no unlocked track above.' : 'There is no unlocked track below.');
+    if (lockedItem(t.k, item)) return SF.toast('This track is locked. Click its lock to unlock it.');
+    const to = line.tracks[i];
+    if (t.k === 'v') { const o = layout()[t.i]; return pieceToTrack(item, o ? o.at : now, to.id, false); }
+    edit(() => { item.track = to.id; activeTrack = to.id; });
+  }
+
+  // ---- frame by frame (like CapCut's frame view): the preview moves one frame at a time, for exact cuts ------
+  const frameLen = () => 1 / Math.max(1, +line.fps || 30);
+  function stepFrames(n) { play(false); const f = frameLen(); goTo((Math.round(now / f) + n) * f + 0.0001); }
+  function setFrameMode(on = !frameMode) {
+    frameMode = on; play(false);
+    $('#eFrame').setAttribute('aria-pressed', String(on));
+    $('#eFrameBar').hidden = !on; $('#eFNo').hidden = !on;
+    if (on) { goTo(Math.round(now / frameLen()) * frameLen() + 0.0001); SF.toast('Frame by frame: ← → (or , .), the mouse wheel over the picture, or the step buttons move one frame. Shift = 10 frames. Ctrl+B cuts exactly here.'); }
+    drawHead();
+  }
+  $('#eFrame').addEventListener('click', () => setFrameMode());
+  function holdStep(id, n) {                           // hold the button to scrub
+    const b = $(id); let t1 = 0, t2 = 0;
+    const stop = () => { clearTimeout(t1); clearInterval(t2); };
+    b.addEventListener('pointerdown', e => { e.preventDefault(); stepFrames(n); t1 = setTimeout(() => { t2 = setInterval(() => stepFrames(n), 60); }, 350); });
+    ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach(ev => b.addEventListener(ev, stop));
+    b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); stepFrames(n); } });
+  }
+  holdStep('#eFm1', -1); holdStep('#eFp1', 1); holdStep('#eFm10', -10); holdStep('#eFp10', 10);
+  $('#eFCut').addEventListener('click', split); $('#eFIn').addEventListener('click', () => mark('in')); $('#eFOut').addEventListener('click', () => mark('out'));
+
+  // ---- the preview picture works like YouTube / VLC ---------------------------------------------------
+  // Click = play / pause. Double click = full screen. After a click the picture has the keyboard:
+  //   ← → jump 5 s (Shift 1 s, Alt 10 s, Ctrl 1 min), ↑ ↓ volume, Space or K play / pause, F full screen,
+  //   M mute, , . one frame, [ ] slower / faster, Home / End. In frame by frame mode ← → move one frame.
+  // To improve: show the jump (+5 s) on the picture; touch gestures (double tap left / right).
+  const stage = $('#eStage');
+  let clickTimer = 0;
+  function flash(icon) { const f = $('#ePFlash'); f.innerHTML = ic(icon); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
+  stage.addEventListener('click', e => {
+    if (e.target.closest('[data-k]')) return;          // clicking a text / overlay selects it instead
+    stage.focus({ preventScroll: true });
+    clearTimeout(clickTimer);
+    if (e.detail >= 2) return $('#eFull').click();
+    clickTimer = setTimeout(() => { play(); flash(playing ? 'play' : 'pause'); }, 220);
+  });
+  function volumeTo(v) { vol = Math.min(1, Math.max(0, v)); if (vol > 0) muted = false; $('#eVol').value = vol; paintVolume(); if (!showingResult) seek(now); flash(vol === 0 ? 'volume-x' : 'volume-2'); }
+  stage.addEventListener('keydown', e => {
+    if (e.target !== stage) return;
+    const jump = e.shiftKey ? 1 : e.altKey ? 10 : e.ctrlKey || e.metaKey ? 60 : 5, step = e.shiftKey ? 10 : 1;
+    const acts = {
+      ArrowLeft: () => frameMode ? stepFrames(-step) : goTo(now - jump), ArrowRight: () => frameMode ? stepFrames(step) : goTo(now + jump),
+      ArrowUp: () => volumeTo(vol + 0.05), ArrowDown: () => volumeTo(vol - 0.05),
+      ' ': () => { play(); flash(playing ? 'play' : 'pause'); }, k: () => { play(); flash(playing ? 'play' : 'pause'); },
+      f: () => $('#eFull').click(), m: () => $('#eMute').click(), ',': () => stepFrames(-1), '.': () => stepFrames(1),
+      Home: () => goTo(0), End: () => goTo(toTotal()),
+      '[': () => { const sp = $('#eSpeed'); sp.selectedIndex = Math.max(0, sp.selectedIndex - 1); sp.dispatchEvent(new Event('change')); },
+      ']': () => { const sp = $('#eSpeed'); sp.selectedIndex = Math.min(sp.options.length - 1, sp.selectedIndex + 1); sp.dispatchEvent(new Event('change')); } };
+    const act = acts[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (!act || (e.key.length === 1 && (e.ctrlKey || e.metaKey) )) return;
+    e.preventDefault(); e.stopPropagation(); act();    // stopPropagation: the timeline shortcuts must not also run
+  });
+  stage.addEventListener('wheel', e => { if (!frameMode) return; e.preventDefault(); stepFrames((e.deltaY > 0 ? 1 : -1) * (e.shiftKey ? 10 : 1)); }, { passive: false });
 
   // ---- shortcut changes and Forge control ---------------------------------------------------------------
   // KEYS above is the CapCut preset. The user (or Forge) can change a key; changes are saved in the app
@@ -680,7 +1007,7 @@
       `<label class="field"><span>Ready-made look</span><select data-look><option value="">choose...</option>${Object.keys(LOOKS).map(v => `<option>${v}</option>`).join('')}</select></label>` +
       pick('filter', 'Filter', choices.filters) + pick('effect', 'Effect', choices.effects) +
       (choices.cutout && !current().freeze ? choose2('bg', 'Background behind people', choices.backgrounds, 'keep it') : '') + maskPanel(current()) +
-      `<div class="grid4">${num('brightness', 'Brightness', -0.3, 0.3, 0.05)}${num('contrast', 'Contrast', 0.5, 2, 0.1)}${num('saturation', 'Colour', 0, 3, 0.1)}${num('zoom', 'Zoom', 1, 4, 0.1)}${num('pan_x', 'Pan across', -1, 1, 0.1)}${num('pan_y', 'Pan down', -1, 1, 0.1)}${fades}</div>` +
+      `<div class="grid4">${num('brightness', 'Brightness', -0.3, 0.3, 0.05)}${num('contrast', 'Contrast', 0.5, 2, 0.1)}${num('saturation', 'Colour', 0, 3, 0.1)}${num('clarity', 'Clarity', -1, 1, 0.1)}${num('zoom', 'Zoom', 1, 4, 0.1)}${num('pan_x', 'Pan across', -1, 1, 0.1)}${num('pan_y', 'Pan down', -1, 1, 0.1)}${fades}</div>` +
       pick('rotate', 'Rotate', ['0', '90', '180', '270']) + `<div class="wrap">${check('mirror', 'Mirror')}${check('reverse', 'Reverse')}<button type="button" data-do="key">Add keyframe</button><button type="button" data-do="audio">Extract / restore sound</button><button type="button" data-do="match">Match cut with next</button>${current().compound ? '<button type="button" data-do="break">Break apart</button>' : ''}<button type="button" class="quiet" data-do="all">Use on all pieces</button></div>`;
     if (k === 't') return '<h2>Text</h2>' + `<label class="field"><span>Ready-made style</span><select data-title><option value="">choose...</option>${Object.keys(TITLES).map(v => `<option>${v}</option>`).join('')}</select></label>` + '<label class="field"><span>Words</span><textarea data-f="text" rows="2" maxlength="200"></textarea></label>' +
       `<div class="grid4">${num('start', 'From (s)', 0, 600, 0.1)}${num('end', 'To (s)', 0, 605, 0.1)}${place}${num('size', 'Size', 20, 300, 5)}</div>` +
@@ -688,6 +1015,7 @@
     if (k === 'a') return `<h2>Sound</h2><div class="grid4">${num('start', 'From (s)', 0, 600, 0.1)}${num('end', 'To (s)', 0, 605, 0.1)}${num('src_start', 'Skip first (s)', 0, 1e6, 0.5)}${num('volume', 'Volume', 0, 3, 0.1)}${fades}</div>`;
     const o = current();
     return `<h2>Overlay</h2><div class="grid4">${num('start', 'From (s)', 0, 600, 0.1)}${num('end', 'To (s)', 0, 605, 0.1)}${place}${num('scale', 'Size (0-3)', 0.03, 3, 0.05)}${num('opacity', 'Opacity', 0.05, 1, 0.05)}${num('rotate', 'Rotate (°)', -360, 360, 5)}${fades}</div>` +
+      `<div class="grid4">${num('brightness', 'Brightness', -0.5, 0.5, 0.05)}${num('contrast', 'Contrast', 0.5, 2, 0.1)}${num('saturation', 'Colour', 0, 3, 0.1)}${o.kind === 'video' ? num('clarity', 'Clarity', -1, 1, 0.1) : ''}</div>` +
       (o.kind === 'sticker' ? '<label class="field"><span>Colour</span><input type="color" data-f="color"></label>'
         : `<div class="wrap">${check('keyed', 'Green screen (make a colour see-through)')}</div><label class="field"><span>Colour to remove</span><input type="color" data-f="chroma"></label>${num('similarity', 'Strength', 0.01, 0.6, 0.01)}`) +
       (o.kind === 'video' ? `<div class="grid4">${num('src_start', 'Skip first (s)', 0, 1e6, 0.5)}${num('volume', 'Volume', 0, 2, 0.1)}</div>` : '') +
@@ -701,7 +1029,7 @@
   const GROUPS = [
     ['Transform', /^(zoom|pan_x|pan_y|rotate|x|y|size|scale|width|height|crop\w*|flip\w*)$/],
     ['Compositing', /^(opacity|blend|mask\..*|keyed|chroma|bg)$/],
-    ['Video effects', /^(look|filter|effect|brightness|contrast|saturation|blur|sharpen|temp\w*|tint|vignette)$/]];
+    ['Video effects', /^(look|filter|effect|brightness|contrast|saturation|clarity|blur|sharpen|temp\w*|tint|vignette)$/]];
   function groupOf(node) {
     const f = node.dataset && node.dataset.f ? node.dataset.f : (node.querySelector && node.querySelector('[data-f]') ? node.querySelector('[data-f]').dataset.f : '');
     if (!f && /ready-made look/i.test(node.textContent || '')) return 'Video effects';
@@ -743,11 +1071,13 @@
       if (f === 'keyed') el.checked = !!item.chroma;
       else if (el.type === 'checkbox') el.checked = !!item[f];
       else if (el.type === 'color') el.value = item[f] ? '#' + String(item[f]).replace('#', '') : f === 'chroma' ? '#00ff00' : '#ffffff';
-      else el.value = item[f] === undefined ? (f === 'anim' ? 'pop' : 0) : item[f];
+      else el.value = item[f] === undefined ? (f === 'anim' ? 'pop' : f === 'contrast' || f === 'saturation' ? 1 : 0) : item[f];
     });
   }
+  const box_reset = () => { const b = $('#eInspector'); b.dataset.for = ''; inspector(); };
   $('#eInspector').addEventListener('change', e => {
     const f = e.target.dataset.f, item = current(); if (!item) return;
+    if (lockedItem(sel.k, item)) { SF.toast('This track is locked. Click its lock to unlock it.'); box_reset(); return; }
     const preset = 'look' in e.target.dataset ? LOOKS[e.target.value] : 'title' in e.target.dataset ? TITLES[e.target.value] : null;
     if (preset) { e.target.blur(); return edit(() => Object.assign(item, preset)); }
     if (!f) return;
@@ -804,7 +1134,7 @@
   }
   function addLayer(kind, source, extra = {}) {
     edit(() => {
-      line.overlays.push({ kind, source, start: round(now), end: round(now + 3), src_start: 0, x: 0.5, y: 0.35, scale: 0.4, opacity: 1, rotate: 0, mirror: false, chroma: '', similarity: 0.18, color: 'ffe14d', volume: 0, fade_in: 0, fade_out: 0, keyframes: [], ...extra });
+      line.overlays.push({ kind, source, start: round(now), end: round(now + 3), src_start: 0, x: 0.5, y: 0.35, scale: 0.4, opacity: 1, rotate: 0, mirror: false, chroma: '', similarity: 0.18, color: 'ffe14d', volume: 0, brightness: 0, contrast: 1, saturation: 1, clarity: 0, fade_in: 0, fade_out: 0, keyframes: [], track: dest('o'), ...extra });
       sel = { k: 'o', i: line.overlays.length - 1 };
     });
   }
@@ -816,10 +1146,10 @@
     try { const info = await probe(p); addLayer('video', info.path, { end: round(now + Math.min(info.duration, 10)) }); } catch (e) { SF.toast(e.message); }
   });
   $('#eSticker').addEventListener('change', e => { if (e.target.value) addLayer('sticker', e.target.value, { scale: 0.25 }); e.target.value = ''; e.target.blur(); });
-  $('#eAddText').addEventListener('click', () => edit(() => { line.texts.push({ text: 'Your text', start: round(now), end: round(now + 3), x: 0.5, y: 0.2, size: 90, color: '#ffffff', style: 'outline', anim: 'pop' }); sel = { k: 't', i: line.texts.length - 1 }; }));
+  $('#eAddText').addEventListener('click', () => edit(() => { line.texts.push({ text: 'Your text', start: round(now), end: round(now + 3), x: 0.5, y: 0.2, size: 90, color: '#ffffff', style: 'outline', anim: 'pop', track: dest('t') }); sel = { k: 't', i: line.texts.length - 1 }; }));
   $('#eAddAudio').addEventListener('click', async () => {
     const p = await browse('audio'); if (!p) return;
-    edit(() => { line.audio.push({ path: p, start: round(now), end: 600, src_start: 0, volume: 1, fade_in: 0, fade_out: 0 }); sel = { k: 'a', i: line.audio.length - 1 }; });
+    edit(() => { line.audio.push({ path: p, start: round(now), end: 600, src_start: 0, volume: 1, fade_in: 0, fade_out: 0, track: dest('a') }); sel = { k: 'a', i: line.audio.length - 1 }; });
   });
   $('#eAddVoice').addEventListener('click', () => {
     if (!choices.voices.length) return SF.toast('No speech voice was found on this PC.');
@@ -832,7 +1162,7 @@
   $('#eCaptions').addEventListener('click', () => {
     if (!line.segments.length) return SF.toast('Add a video first.');
     SF.startTask('/api/editor', { action: 'captions', timeline: line }, r => {
-      edit(() => { line.texts = line.texts.filter(t => !t.caption).concat(r.captions.map(c => ({ ...c, caption: true, x: 0.5, y: 0.75, size: 80, color: '#ffffff', style: 'outline', anim: 'pop' }))); sel = null; });
+      edit(() => { line.texts = line.texts.filter(t => !t.caption).concat(r.captions.map(c => ({ ...c, caption: true, x: 0.5, y: 0.75, size: 80, color: '#ffffff', style: 'outline', anim: 'pop', track: dest('t') }))); sel = null; });
       SF.toast(`Added ${r.captions.length} caption lines. Click one to fix a word.`);
     }, 'Writing captions');
   });

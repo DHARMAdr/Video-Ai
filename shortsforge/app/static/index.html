@@ -126,7 +126,57 @@
   #eTracks { position: relative; min-width: 100%; }
   .ruler { position: relative; height: 22px; border-bottom: 1px solid var(--rule); cursor: pointer; font-size: 11px; color: var(--muted); touch-action: none; }
   .ruler span { position: absolute; top: 3px; border-left: 1px solid var(--rule); padding-left: 3px; }
-  .tl { max-height: 250px; overflow-y: auto; }
+  /* v0.19: track rows. The heads (name, lock, eye, speaker) sit in their own column; both columns scroll up and down together. */
+  .tlwrap { display: flex; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); max-height: 320px; min-height: 120px; overflow-y: auto; overflow-x: hidden; resize: vertical; }
+  .tlwrap > .tl { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 0; max-height: none; background: transparent; overflow-x: auto; overflow-y: hidden; align-self: flex-start; }
+  .tlheads { flex: 0 0 132px; background: var(--panel); border-right: 1px solid var(--rule); z-index: 2; }
+  .thspace { height: 23px; box-sizing: border-box; border-bottom: 1px solid var(--rule); }
+  .thead { box-sizing: border-box; display: flex; align-items: center; gap: 1px; padding: 0 2px 0 5px; border-bottom: 1px solid var(--rule); font-size: 11px; cursor: pointer; overflow: hidden; color: var(--muted); }
+  .thead .tn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ink); }
+  .thead[aria-current="true"] { box-shadow: inset 3px 0 0 var(--leader); background: color-mix(in srgb, var(--leader) 10%, transparent); }
+  .thead.off .tn { opacity: .45; text-decoration: line-through; }
+  .thead button { all: unset; box-sizing: border-box; width: 18px; height: 20px; display: inline-grid; place-items: center; border-radius: 4px; cursor: pointer; color: var(--muted); flex: none; }
+  .thead button:hover { background: var(--rule); color: var(--ink); }
+  .thead button[aria-pressed="true"] { color: var(--leader); }
+  .thead button:focus-visible { outline: 2px solid var(--leader); }
+  .thead svg.i { width: 13px; height: 13px; }
+  .track.drop { background: color-mix(in srgb, var(--leader) 14%, transparent); }
+  .track.locked { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(128,128,128,.12) 6px 7px); }
+  .track.hid .item { opacity: .35; }
+  .item.lock { cursor: not-allowed; }
+  .item[data-k="t"] { box-shadow: inset 0 -3px 0 #f2c230; } .item[data-k="o"] { box-shadow: inset 0 -3px 0 #4aa3ff; } .item[data-k="a"] { box-shadow: inset 0 -3px 0 #3ecf8e; } .item[data-k="v"] { box-shadow: inset 0 -3px 0 #e5484d; }
+  .ghost { position: absolute; top: 3px; height: 28px; box-sizing: border-box; border: 2px dashed var(--leader); border-radius: 4px; background: color-mix(in srgb, var(--leader) 18%, transparent); pointer-events: none; z-index: 5; }
+  .tmenu { position: fixed; z-index: 90; min-width: 190px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+  .tmenu button { all: unset; box-sizing: border-box; display: flex; width: 100%; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; cursor: pointer; font-size: 13px; color: var(--ink); }
+  .tmenu button:hover, .tmenu button:focus-visible { background: var(--rule); }
+  .tmenu label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 13px; }
+  .tmenu input[type=range] { flex: 1; min-width: 0; }
+  .tmenu button[disabled] { opacity: .4; cursor: default; }
+  .thead input.tnin { flex: 1 1 auto; width: auto; min-width: 0; height: 20px; padding: 0 4px; margin: 0; font-size: 11px; }
+  .tmenu hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; }
+  .tmenu svg.i { width: 14px; height: 14px; }
+  /* v0.19: icon size setting (Settings > Look > Icon size). Small is the default and matches CapCut. */
+  html[data-icons="small"] button.ico { width: 28px; min-width: 28px; height: 28px; }
+  html[data-icons="small"] button.ico svg.i { width: 15px; height: 15px; }
+  html[data-icons="small"] .etools, html[data-icons="small"] .ebar, html[data-icons="small"] .pbar, html[data-icons="small"] .seqbar { gap: 3px; }
+  html[data-icons="small"] .etools { padding: 5px 8px; }
+  html[data-icons="small"] .etools button, html[data-icons="small"] .ebar button, html[data-icons="small"] .pbar button { min-height: 28px; }
+  html[data-icons="large"] button.ico { width: 42px; min-width: 42px; height: 42px; }
+  html[data-icons="large"] button.ico svg.i { width: 21px; height: 21px; }
+  /* Toolbars shrink their icons and drop the dividers when the panel they sit in gets narrow, then wrap by themselves. */
+  .etools, .pbar, .framebar, .seqbar { container-type: inline-size; }
+  @container (max-width: 620px) { button.ico { width: 26px; min-width: 26px; height: 26px; min-height: 26px; } button.ico svg.i { width: 14px; height: 14px; } .sep { display: none; } }
+  @container (max-width: 380px) { button.ico { width: 24px; min-width: 24px; height: 24px; min-height: 24px; } button.ico svg.i { width: 13px; height: 13px; } .pbar .jump, .pbar .vol { display: none; } }
+  .estage:focus-visible { outline: 2px solid var(--leader); outline-offset: 2px; }
+  .estage { cursor: pointer; }
+  .pflash { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; opacity: 0; pointer-events: none; transform: scale(.7); }
+  .pflash svg { width: 30px; height: 30px; }
+  .pflash.go { animation: pflash .55s ease-out; }
+  @keyframes pflash { 0% { opacity: .95; transform: scale(.7); } 100% { opacity: 0; transform: scale(1.25); } }
+  @media (prefers-reduced-motion: reduce) { .pflash.go { animation: none; } }
+  .fno { position: absolute; left: 6px; top: 6px; padding: 2px 7px; border-radius: 4px; background: rgba(0,0,0,.65); color: #fff; font: 12px/1.4 ui-monospace, Consolas, monospace; pointer-events: none; }
+  .framebar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 6px 0; padding: 4px 8px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+  #eFrame[aria-pressed="true"] { color: var(--leader); }
   .track { position: relative; height: 34px; border-bottom: 1px solid var(--rule); }
   .track > em { position: sticky; left: 4px; font-size: 11px; color: var(--muted); pointer-events: none; }
   .item { position: absolute; top: 3px; height: 28px; box-sizing: border-box; overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 26px; padding: 0 10px; border-radius: 4px; border: 1px solid var(--rule); background: var(--bg); cursor: grab; touch-action: none; }
@@ -140,7 +190,7 @@
   .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #e5484d; pointer-events: none; }
   .mark { position: absolute; top: 0; height: 22px; background: rgba(242,194,48,.35); pointer-events: none; }
   #eHelp td { padding: 2px 10px 2px 0; }
-  @media (max-width: 860px) { .emain { grid-template-columns: 1fr; } .eside { max-height: none; } .estage { --box: 44vh; } .tl { max-height: none; } }
+  @media (max-width: 860px) { .emain { grid-template-columns: 1fr; } .eside { max-height: none; } .estage { --box: 44vh; } .tlwrap { max-height: none; } .tlheads { flex-basis: 108px; } }
   ul.found { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
   ul.found li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid var(--rule); border-radius: 6px; padding: 8px; }
   ul.found img { max-width: 160px; max-height: 90px; border-radius: 4px; }
@@ -947,8 +997,20 @@
       <div class="emain">
         <div class="eleft">
           <div class="stages" id="eStages">
-            <div class="estage" id="eStage"><video id="eVideo" preload="auto" playsinline></video><div id="eLayers"></div></div>
+            <div class="estage" id="eStage" tabindex="0" aria-label="Preview. Click to play or pause. Arrow keys jump, Up and Down change the volume."><video id="eVideo" preload="auto" playsinline></video><div id="eLayers"></div><div class="pflash" id="ePFlash" aria-hidden="true"></div><div class="fno" id="eFNo" hidden></div></div>
             <div class="estage2" id="eStage2Box" hidden><canvas id="eStage2" aria-label="Preview of the second output"></canvas><span class="hint" id="eStage2Label" style="margin:0"></span></div>
+          </div>
+          <div class="framebar" id="eFrameBar" hidden role="group" aria-label="Frame by frame">
+            <button type="button" class="ico" id="eFm10" data-icon="chevrons-left" data-tip="Back 10 frames" data-key="Shift+Left">Back 10 frames</button>
+            <button type="button" class="ico" id="eFm1" data-icon="step-back" data-tip="Back one frame (hold to scrub)" data-key="Left">Back one frame</button>
+            <output id="eFrameNo" class="hint" style="margin:0">Frame 0</output>
+            <button type="button" class="ico" id="eFp1" data-icon="step-forward" data-tip="Forward one frame (hold to scrub)" data-key="Right">Forward one frame</button>
+            <button type="button" class="ico" id="eFp10" data-icon="chevrons-right" data-tip="Forward 10 frames" data-key="Shift+Right">Forward 10 frames</button>
+            <span class="sep"></span>
+            <button type="button" class="ico" id="eFCut" data-icon="scissors" data-tip="Split exactly here" data-key="Ctrl+B">Split here</button>
+            <button type="button" class="ico" id="eFIn" data-icon="arrow-right-to-line" data-tip="Mark in here" data-key="I">Mark in</button>
+            <button type="button" class="ico" id="eFOut" data-icon="arrow-left-to-line" data-tip="Mark out here" data-key="O">Mark out</button>
+            <span class="hint" style="margin:0">Wheel over the picture also steps. Shift = 10 frames.</span>
           </div>
           <div class="stagebar" id="eStageBar" hidden>
             <label class="sync"><input type="checkbox" id="eSync" checked> Keep both previews in sync</label>
@@ -1011,6 +1073,10 @@
         <button type="button" class="ico" id="eCopy" data-icon="copy" data-tip="Duplicate the selected piece">Duplicate</button>
         <button type="button" class="ico" id="eDelete" data-icon="trash-2" data-tip="Delete the selected piece" data-key="Delete">Delete</button>
         <button type="button" class="ico" id="eFreeze" data-icon="snowflake" data-tip="Freeze frame: hold the picture still">Freeze frame</button>
+        <button type="button" class="ico" id="eExtract" data-icon="arrow-up-to-line" data-tip="Extract the marked range (I and O keys) or the selected piece onto a track of its own. Your main video stays whole. Hold Shift to take it out of the main video." data-key="Alt+E">Extract range</button>
+        <button type="button" class="ico" id="eFrame" aria-pressed="false" data-icon="frame" data-tip="Frame by frame: the preview moves one frame at a time (arrows, mouse wheel or the step buttons) so you can cut very exactly" data-key="Alt+F">Frame by frame</button>
+        <span class="sep"></span>
+        <button type="button" class="ico" id="eAddTrack" data-icon="list-plus" data-tip="Add a track: more video rows (V2, V3 ...), sound rows or text rows in this same timeline">Add track</button>
         <span class="sep"></span>
         <button type="button" class="ico" id="eGroup" data-icon="group" data-tip="Group the selected items" data-key="Ctrl+G">Group</button>
         <button type="button" class="ico" id="eCompound" data-icon="layers" data-tip="Make a compound clip" data-key="Alt+G">Compound clip</button>
@@ -1052,8 +1118,8 @@
         <span id="eClip" class="hint" style="margin:0"></span>
         <button type="button" class="ico primary" id="eSeqExport" data-icon="download" data-tip="Export every sequence as its own short">Export all sequences</button>
       </div>
-      <div class="tl" id="eScroll"><div id="eTracks"></div></div>
-      <dialog id="eHelp" aria-label="Keyboard shortcuts"><h2>Keyboard shortcuts</h2><table id="eHelpTable"></table><p class="hint">These follow CapCut's usual desktop keys. Ctrl+click or Shift+click selects several items. Select an item to find masks, blend modes, curve speed, background removal, tracking and match cut.</p><form method="dialog"><button>Close</button></form></dialog>
+      <div class="tlwrap" id="eTlWrap"><div class="tlheads" id="eHeads" aria-label="Track controls: lock, hide, mute"></div><div class="tl" id="eScroll"><div id="eTracks"></div></div></div>
+      <dialog id="eHelp" aria-label="Keyboard shortcuts"><h2>Keyboard shortcuts</h2><table id="eHelpTable"></table><p class="hint">When you click the picture it gets the keyboard, like YouTube / VLC: ← → jump 5 seconds (Shift 1 s, Alt 10 s, Ctrl 1 min), ↑ ↓ volume, Space or K play / pause, F full screen, M mute, [ ] speed, , . one frame. These follow CapCut's usual desktop keys for the timeline. Ctrl+click or Shift+click selects several items. Select an item to find masks, blend modes, curve speed, background removal, tracking and match cut.</p><form method="dialog"><button>Close</button></form></dialog>
       <dialog id="eSay" aria-label="Text to speech"><h2>Text to speech</h2>
         <label class="field"><span>Words</span><textarea id="eSayText" rows="4" maxlength="3000"></textarea></label>
         <label class="field"><span>Voice</span><select id="eSayVoice"></select></label>
@@ -1222,6 +1288,7 @@
         <label class="field"><span>Accent colour</span><input type="color" id="accentSel" value="#7c6cff" aria-label="Accent colour"></label>
         <label class="field"><span>Spacing</span><select id="densitySel"><option value="comfortable">Comfortable</option><option value="compact">Compact</option><option value="spacious">Spacious</option></select></label>
         <label class="field"><span>Interface size</span><select id="scaleSel"><option value="100">100%</option><option value="90">90%</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option></select></label>
+        <label class="field"><span>Icon size</span><select id="iconSel"><option value="small">Small (like CapCut)</option><option value="normal">Normal</option><option value="large">Large</option></select></label>
         <label class="field"><span>Sidebar</span><select id="railSel"><option value="labels">Icons and names</option><option value="icons">Icons only (slim)</option></select></label>
         <label class="field"><span>Top bar</span><select id="barSel"><option value="on">Show</option><option value="off">Hide</option></select></label>
         <label class="sync"><input type="checkbox" id="bigScroll"> Big scroll bars</label>
@@ -1447,10 +1514,11 @@
       File: [['New sequence...', () => { setView('editor'); setTimeout(() => { const b = $('#eSeqNew'); if (b) b.click(); }, 150); }], ['Open a project (Clips)', () => setView('clips')], ['Create from a video', () => setView('create')], '-',
         ['Export...', edit('#eExport')], ['Settings', () => { const b = $('.open-settings'); if (b) b.click(); }]],
       Edit: [['Undo', edit('#eUndo')], ['Redo', edit('#eRedo')], '-', ['Split at the red line', edit('#eSplit')], ['Duplicate', edit('#eCopy')], ['Delete', edit('#eDelete')], '-',
-        ['Delete left of the red line', edit('#eDelLeft')], ['Delete right of the red line', edit('#eDelRight')]],
+        ['Delete left of the red line', edit('#eDelLeft')], ['Delete right of the red line', edit('#eDelRight')], '-',
+        ['Extract range to a track', edit('#eExtract')]],
       View: [['Zoom in', edit('#eZoomIn')], ['Zoom out', edit('#eZoomOut')], ['Fit timeline', edit('#eZoomFit')], ['Snapping on / off', edit('#eSnap')], '-',
         ['Full screen preview', edit('#eFull')], ['Dark / light', () => { const b = $('.toggle-theme'); if (b) b.click(); }]],
-      Clip: [['Freeze frame', edit('#eFreeze')], ['Group', edit('#eGroup')], ['Compound clip', edit('#eCompound')]],
+      Clip: [['Add a track...', edit('#eAddTrack')], ['Frame by frame', edit('#eFrame')], '-', ['Freeze frame', edit('#eFreeze')], ['Group', edit('#eGroup')], ['Compound clip', edit('#eCompound')]],
       Sequence: [['New timeline in this sequence', edit('#eTlNew')], ['New sequence...', () => { setView('editor'); setTimeout(() => { const b = $('#eSeqNew'); if (b) b.click(); }, 150); }], ['Clear the timeline', edit('#eNew')]],
       Effects: [['Looks', lib('looks')], ['Text', lib('text')], ['Stickers', lib('stickers')], ['Filters', lib('filters')], ['Effects', lib('effects')], ['Transitions', lib('transitions')], ['Media', lib('media')]],
       Window: [['Show all panels', () => { setView('editor'); setTimeout(() => { const b = $('#ePanelReset'); if (b) b.click(); }, 150); }], ['Slim sidebar (icons only)', () => { store.set('sf-rail', document.documentElement.dataset.rail === 'icons' ? 'labels' : 'icons'); applyAppearance(); }],
@@ -1603,6 +1671,8 @@
     if (g('sf-bigscroll') === '1') r.dataset.bigscroll = '1'; else delete r.dataset.bigscroll;
     if (g('sf-rail') === 'icons') r.dataset.rail = 'icons'; else delete r.dataset.rail;
     if (g('sf-bar') === 'off') r.dataset.bar = 'off'; else delete r.dataset.bar;
+    r.dataset.icons = g('sf-icons') || 'small';                      // small is the default (CapCut-like)
+    if ($('#iconSel')) $('#iconSel').value = r.dataset.icons;
     if ($('#railSel')) { $('#railSel').value = g('sf-rail') === 'icons' ? 'icons' : 'labels'; $('#barSel').value = g('sf-bar') === 'off' ? 'off' : 'on'; }
     if ($('#accentSel')) { $('#accentSel').value = accent || '#7c6cff'; $('#densitySel').value = d || 'comfortable'; $('#scaleSel').value = String(sc); $('#bigScroll').checked = g('sf-bigscroll') === '1'; }
   }
@@ -1613,11 +1683,12 @@
     else if (e.target.id === 'scaleSel') store.set('sf-scale', e.target.value);
     else if (e.target.id === 'railSel') store.set('sf-rail', e.target.value);
     else if (e.target.id === 'barSel') store.set('sf-bar', e.target.value);
+    else if (e.target.id === 'iconSel') store.set('sf-icons', e.target.value);
     else if (e.target.id === 'bigScroll') store.set('sf-bigscroll', e.target.checked ? '1' : '0');
     else return;
     applyAppearance();
   });
-  document.addEventListener('click', e => { if (e.target.id === 'appearReset') { ['sf-accent', 'sf-density', 'sf-scale', 'sf-bigscroll', 'sf-rail', 'sf-bar'].forEach(k => store.set(k, '')); applyAppearance(); } });
+  document.addEventListener('click', e => { if (e.target.id === 'appearReset') { ['sf-accent', 'sf-density', 'sf-scale', 'sf-bigscroll', 'sf-rail', 'sf-bar', 'sf-icons'].forEach(k => store.set(k, '')); applyAppearance(); } });
   window.SF = Object.assign(window.SF || {}, { setLook(v) { applyLook(v); store.set('sf-look', v); const s = $('#lookSel'); if (s) s.value = LOOKS.includes(v) ? v : 'nova'; }, looks: LOOKS });
   $$('.toggle-theme').forEach(b => b.addEventListener('click', () => {
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
@@ -2239,7 +2310,7 @@
   function addMsg(role, text, extra) {
     $('.welcome') && $('.welcome').remove();
     const box = document.createElement('div');
-    box.className = 'msg ' + (role === 'user' ? 'you' : 'ai');
+    box.className = 'msg ' + (role === 'user' ? 'you' : 'ai'); box.dataset.stored = '1';   // counted by syncChat()
     const name = role === 'user' ? 'You' : (info.assistant_name || 'Forge');
     box.innerHTML = `<p class="who">${esc(name)}</p><div class="bubble">${role === 'user' ? '<p>' + esc(text).replace(/\n/g, '<br>') + '</p>' : md(text)}</div>`;
     if (role !== 'user' && extra && extra.via) {
@@ -2274,19 +2345,30 @@
         <button type="button" data-q="Write 5 catchy titles and hashtags for a short about cooking.">Write titles and hashtags (needs an AI)</button>
       </div></div>`;
   }
-  async function openChat() {
-    $('#setupBanner').hidden = !!info.assistant_ready;
-    if (chatLoaded) return;
-    chatLoaded = true;
+  // ONE chat for the whole app. The saved chat on the server is the truth; the Ask Forge tab, the editor
+  // command bar and the phone all show it. syncChat() redraws this list whenever the server has a different
+  // number of messages than the screen (a message sent from the editor bar, another window, a failed turn).
+  // To improve: send only the new messages instead of the whole list.
+  async function syncChat() {
+    if (chatBusy) return;
     try {
       const { messages } = await api('/api/chat');
+      if (messages.length === $$('#msgs .msg[data-stored]').length && chatLoaded) return;
+      chatLoaded = true;
       if (!messages.length) return showWelcome();
       $('#msgs').innerHTML = '';
       let prevUser = '';
       messages.forEach(m => { addMsg(m.role, m.text, { ...m, user: prevUser }); if (m.role === 'user') prevUser = m.text; });
       scrollDown();
-    } catch (e) { showWelcome(); }
+    } catch (e) { if (!chatLoaded) showWelcome(); }
   }
+  async function openChat() {
+    $('#setupBanner').hidden = !!info.assistant_ready;
+    syncChat();
+  }
+  addEventListener('focus', () => { if (view === 'ask') syncChat(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && view === 'ask') syncChat(); });
+  setInterval(() => { if (view === 'ask' && !document.hidden) syncChat(); }, 4000);     // another window or the phone
   async function send(text) {
     text = text.trim();
     if (!text || chatBusy) return;
@@ -2319,8 +2401,9 @@
     } catch (e) {
       wait.remove();
       addMsg('assistant', 'Sorry, that did not work: ' + e.message);
+      dispatchEvent(new CustomEvent('sf:reply', { detail: 'Sorry, that did not work: ' + e.message }));   // the editor bar shows it too
       if (/Settings|set up/i.test(e.message)) $('#setupBanner').hidden = false;
-    } finally { chatBusy = false; $('#sendBtn').disabled = false; $('#chatInput').focus(); }
+    } finally { chatBusy = false; $('#sendBtn').disabled = false; if (view === 'ask') $('#chatInput').focus(); syncChat(); }
   }
   // Things Forge asks the window to do (open a screen, change a choice).
   function runUi(a) {
