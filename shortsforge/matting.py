@@ -71,6 +71,34 @@ def matte(rgb: np.ndarray) -> np.ndarray:
     return np.clip((full - 0.2) / 0.6, 0.0, 1.0)
 
 
+SALIENT_NAME = "u2netp.onnx"
+_salient = None
+
+
+def salient_matte(rgb: np.ndarray):
+    """0..1 "main object" map from the small U2-Net network, or None when the model file is not installed.
+
+    WHY: finds animals, birds, products and logos even on a busy background (GrabCut cannot).
+    HOW: resize to 320 x 320, normalise like ImageNet, run the net, stretch the output to 0..1, resize back.
+    HOW TO IMPROVE: use the bigger U2-Net or IS-Net for cleaner fur and feathers.
+    """
+    global _salient
+    import cv2
+    found = paths.model_file(SALIENT_NAME)
+    if found is None:
+        return None
+    if _salient is None:
+        _salient = cv2.dnn.readNetFromONNX(np.fromfile(str(found), np.uint8))
+    h, w = rgb.shape[:2]
+    x = cv2.resize(rgb, (320, 320), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+    x = ((x - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]).astype(np.float32)
+    _salient.setInput(cv2.dnn.blobFromImage(x, 1.0, (320, 320), swapRB=False))
+    out = _salient.forward()[0, 0]
+    out = (out - out.min()) / (out.max() - out.min() + 1e-8)
+    soft = cv2.GaussianBlur(cv2.resize(out, (w, h), interpolation=cv2.INTER_LINEAR), (0, 0), 1.0)
+    return np.clip((soft - 0.15) / 0.7, 0.0, 1.0)
+
+
 def subject_matte(rgb: np.ndarray) -> np.ndarray:
     """0..1 "is the main thing" for pictures with NO person (an animal, a bird, a product, a logo).
 
@@ -84,6 +112,9 @@ def subject_matte(rgb: np.ndarray) -> np.ndarray:
     (U2-Net) would also handle busy backgrounds well.
     """
     import cv2
+    net_matte = salient_matte(rgb)           # best choice when the model file is installed
+    if net_matte is not None:
+        return net_matte
     h, w = rgb.shape[:2]
     scale = min(1.0, 320 / max(h, w))
     small = cv2.resize(rgb, (max(8, int(w * scale)), max(8, int(h * scale))), interpolation=cv2.INTER_AREA)

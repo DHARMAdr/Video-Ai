@@ -720,6 +720,8 @@
   // transition is one click. HOW: each tab builds a row of buttons; clicking applies it to the selected piece
   // (or to every piece when nothing is selected). HOW TO IMPROVE: show a live thumbnail of each look.
   const EMOJI = ['🔥','❤️','💀','🏆','👑','💯','😂','😎','🤯','😱','👍','👏','🎯','⚡','💥','✨','🎉','🚀','⭐','👀','🙌','💪','🥇','➡️','⬆️','⬇️','⬅️','❓','❗','💬','🎮','⚔️','🛡️','💣','🩸','☠️'];
+  // Arrow buttons next to the library: scroll it left / right by most of its width (also works for people without a wheel).
+  $$('#eLib .libarrow').forEach(b => b.addEventListener('click', () => { const g = $('#eLibGrid'); g.scrollBy({ left: +b.dataset.dir * g.clientWidth * 0.8, behavior: 'smooth' }); }));
   let libTab = 'looks', knownVideos = [];
   const piecesToChange = () => (sel && sel.k === 'v') ? [line.segments[sel.i]] : line.segments;
   const LIB = {
@@ -1329,7 +1331,7 @@
     // HOW TO IMPROVE: snap boxes to a grid in the blueprint; drag panels in the real page by their name.
     const KEY = 'sf.panels', LKEY = 'sf.layouts';
     const list = [['.eleft', 'Preview'], ['.eside', 'Settings'], ['#eLib', 'Library'], ['.etools', 'Edit tools'],
-                  ['#eTlBar', 'Timelines'], ['#eSeqBar', 'Sequences'], ['.tlwrap', 'Timeline']];
+                  ['#eTlBar', 'Timelines'], ['#eSeqBar', 'Sequences'], ['.tlwrap', 'Timeline'], ['.ebar', 'Header']];
     const rd = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || d); } catch (e) { return JSON.parse(d); } };
     const wr = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage may be blocked */ } };
     let saved = rd(KEY, '{}'), layouts = rd(LKEY, '{}');
@@ -1346,11 +1348,11 @@
       el.dataset.psize = s.size || 'n';
       const nm = el.querySelector('.pname'); if (nm) nm.textContent = label(name);
       el.style.resize = $('#ePanelLock').checked ? 'none' : (s.w || s.h ? 'both' : '');
-      el.hidden = !!s.closed;
+      el.hidden = name === 'Header' ? false : !!s.closed;      // the header holds the Panels list itself, so it can never be closed
     };
     const applyAll = () => { els.forEach(([el, n]) => apply(el, n)); fillShow(); };
     const fillShow = () => {
-      const closed = list.filter(([, n]) => (saved[n] || {}).closed);
+      const closed = list.filter(([, n]) => n !== 'Header' && (saved[n] || {}).closed);
       $('#ePanelShow').innerHTML = '<option value="">Panels...</option><option value="d:default">Default layout</option>' +
         closed.map(([, n]) => `<option value="p:${esc(n)}">Show: ${esc(label(n))}</option>`).join('') +
         Object.keys(layouts).map(n => `<option value="l:${esc(n)}">Layout: ${esc(n)}</option>`).join('') +

@@ -1175,7 +1175,7 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 raise ValueError("The recording could not be read. Try again.") from err
             finally:
                 raw.unlink(missing_ok=True)
-            return self._json({"path": str(final), "duration": ingest.probe(final)["duration"]})
+            return self._json({"path": str(final), "duration": round(ingest.length_of(final), 2)})   # length_of also works for sound-only files (probe needs a picture)
 
         def _editor(self, payload: dict):
             """Save the draft, or render it (preview or final)."""

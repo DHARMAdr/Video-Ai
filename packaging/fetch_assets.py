@@ -111,6 +111,25 @@ def get_segmenter() -> None:
     target.write_bytes(data)
 
 
+# General "main subject" cut-out model (U2-Net small, Apache 2.0, 4.6 MB): animals, birds, products, logos.
+# WHY: the person model only knows people; this one finds the most eye-catching object of any kind.
+SALIENT_URL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx"
+SALIENT_SHA256 = "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8"
+
+
+def get_salient() -> None:
+    target = ASSETS / "models" / "u2netp.onnx"
+    if target.exists():
+        print("Subject cut-out model already present, skipping.")
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    print("Downloading the subject cut-out model (5 MB) ...")
+    data = urllib.request.urlopen(SALIENT_URL, timeout=120).read()
+    if hashlib.sha256(data).hexdigest() != SALIENT_SHA256:
+        raise SystemExit("The subject cut-out model failed its checksum. Stopping the build.")
+    target.write_bytes(data)
+
+
 def get_model(size: str) -> None:
     """Download the speech model into assets/models/<size>."""
     target = ASSETS / "models" / size
@@ -133,6 +152,7 @@ def main() -> int:
     get_ffmpeg(args.ffmpeg_zip)
     get_engine()
     get_segmenter()
+    get_salient()
     if not args.no_model:
         get_model(args.model)
     return 0

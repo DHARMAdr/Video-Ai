@@ -621,7 +621,7 @@
   .dpanel.vert .sep { width: auto; height: 1px; margin: 4px 0; }
   .dpanel.vert.elib { display: grid; grid-template-columns: auto minmax(0, 1fr); width: 100%; max-width: none; align-items: start; }
   .dpanel.vert.elib .libtabs { grid-column: 1; }
-  .dpanel.vert.elib .libgrid { grid-column: 2; grid-row: 1; }
+  .dpanel.vert.elib .libwrap { grid-column: 2; grid-row: 1; }
   .pgrip .ori { padding: 0 5px; }
   /* Panel borders: Subtle (default, almost see-through), Normal, or None */
   html[data-borders="subtle"] .elib, html[data-borders="subtle"] .etools, html[data-borders="subtle"] .seqbar, html[data-borders="subtle"] .eside,
@@ -791,6 +791,9 @@
   .lrows { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin-bottom: 8px; max-height: 170px; overflow: auto; }
   .libgrid .emojichip { min-width: 54px; height: 54px; font-size: 28px; padding: 0; }
   .libgrid::-webkit-scrollbar { height: 6px; } .libgrid::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 3px; }
+  .libwrap { display: flex; align-items: center; gap: 2px; } .libwrap .libgrid { flex: 1; min-width: 0; }
+  .libarrow { height: 54px; width: 22px; padding: 0; font-size: 22px; line-height: 1; }
+  .ebar.dpanel[data-psize="n"], .ebar.dpanel[data-psize="f"] { max-height: none; overflow: visible; }
 </style>
 </head>
 <body>
@@ -1104,7 +1107,11 @@
           <button type="button" role="tab" data-lib="transitions" data-icon="blend" data-tip="Transition between pieces">Transitions</button>
           <button type="button" role="tab" data-lib="media" data-icon="film" data-tip="Videos from your active and recent sequences">Media</button>
         </div>
-        <div class="libgrid" id="eLibGrid" role="tabpanel"></div>
+        <div class="libwrap">
+          <button type="button" class="quiet libarrow" data-dir="-1" title="Scroll left" aria-label="Scroll the library left">&#8249;</button>
+          <div class="libgrid" id="eLibGrid" role="tabpanel"></div>
+          <button type="button" class="quiet libarrow" data-dir="1" title="Scroll right" aria-label="Scroll the library right">&#8250;</button>
+        </div>
       </div>
       <div class="wrap etools" role="toolbar" aria-label="Edit the timeline">
         <button type="button" class="ico" id="eUndo" data-icon="undo-2" data-tip="Undo" data-key="Ctrl+Z">Undo</button>
