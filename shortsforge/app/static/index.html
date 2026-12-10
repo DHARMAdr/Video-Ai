@@ -764,9 +764,45 @@
   html:not([data-look="studio"]) .mnl button, html:not([data-look="studio"]) #spellMenu button { border: 0; background: transparent; height: 30px; border-radius: 6px; }
   html:not([data-look="studio"]) .mnl button:hover, html:not([data-look="studio"]) #spellMenu button:hover { background: color-mix(in srgb, var(--leader) 18%, transparent); }
   html:not([data-look="studio"]) .mnb { height: 30px; border: 0; }
+
+  /* ===== borderless window (v0.20): our own title strip with minimise / maximise / close ===== */
+  #winbar { display: none; }
+  html[data-frameless] #winbar { display: flex; position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 200; align-items: stretch;
+    background: var(--panel); border-bottom: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); user-select: none; }
+  html[data-frameless] .shell { height: calc(100vh - 30px); height: calc(100dvh - 30px); margin-top: 30px; }
+  html[data-frameless] .ab-brand { display: none; }
+  #winbar .wb-title { display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  #winbar .wb-drag { flex: 1; }
+  #winbar .wb-btns { display: flex; }
+  #winbar .wb-btns button { width: 46px; height: 30px; border: 0; border-radius: 0; background: transparent !important; color: var(--muted); display: grid; place-items: center; padding: 0; }
+  #winbar .wb-btns button:hover { background: color-mix(in srgb, var(--ink) 10%, transparent) !important; color: var(--ink); }
+  #winbar .wb-btns button.wb-x:hover { background: #e5384f !important; color: #fff; }
+  #winbar svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.4; }
+  /* panel sizes: small = a titles-only line, normal = about 7 cm with scroll, big = whole content */
+  .dpanel[data-psize="m"] { max-height: 34px; overflow: hidden; }
+  .dpanel[data-psize="n"] { max-height: 265px; overflow: auto; }
+  .dpanel[data-psize="n"].eleft, .dpanel[data-psize="n"].eside { max-height: none; }
+  .dpanel[data-psize="f"] { max-height: none; }
+  .pname { font-size: 12px; opacity: .8; margin: 0 6px; }
+  .dpanel, .libgrid, .tlwrap { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+  .layoutdlg { background: var(--panel); color: inherit; border: 1px solid var(--rule); border-radius: 10px; width: min(640px, 94vw); }
+  .lboard { position: relative; height: 190px; border: 1px dashed var(--rule); border-radius: 8px; margin: 8px 0; overflow: hidden; }
+  .lbox { position: absolute; padding: 4px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); cursor: grab; touch-action: none; font-size: 12px; display: grid; }
+  .lrows { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin-bottom: 8px; max-height: 170px; overflow: auto; }
+  .libgrid .emojichip { min-width: 54px; height: 54px; font-size: 28px; padding: 0; }
+  .libgrid::-webkit-scrollbar { height: 6px; } .libgrid::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 3px; }
 </style>
 </head>
 <body>
+<div id="winbar" aria-label="Window">
+  <div class="wb-title pywebview-drag-region"><span class="logo" aria-hidden="true"></span>ShortsForge</div>
+  <div class="wb-drag pywebview-drag-region" id="wbDrag" title="Drag to move the window. Double click to maximise."></div>
+  <div class="wb-btns">
+    <button type="button" id="wbMin" aria-label="Minimise" title="Minimise"><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button>
+    <button type="button" id="wbMax" aria-label="Maximise or restore" title="Maximise / restore"><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9"/></svg></button>
+    <button type="button" id="wbClose" class="wb-x" aria-label="Close ShortsForge" title="Close"><svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
+  </div>
+</div>
 <div class="shell">
 
   <!-- ===== app bar (PC): brand, where you are, what is running, quick buttons ===== -->
@@ -983,16 +1019,23 @@
           <button type="button" class="tool ico" id="eAddAudio" data-icon="music" data-tip="Add a sound or music file">Sound</button>
           <button type="button" class="tool ico" id="eAddVoice" data-icon="mic" data-tip="Turn words into a voice (text to speech)">Voice</button>
           <button type="button" class="tool ico" id="eCaptions" data-icon="captions" data-tip="Write captions from the speech">Captions</button>
-          <select id="eSticker" aria-label="Add a sticker" data-tip="Add a sticker"></select>
+          <select id="eSticker" aria-label="Add a sticker" data-tip="Add a sticker" hidden style="display:none"></select>
           <select id="eKnown" aria-label="Add a video found on this PC" data-tip="Add a video found on this PC"></select>
         </div>
         <span class="panelbar" id="ePanelBar">
           <label class="sync" title="When ticked, panels cannot be moved, resized or closed by accident"><input type="checkbox" id="ePanelLock"> Lock panels</label>
           <select id="ePanelBorder" aria-label="How strong the panel borders are" title="Panel borders"><option value="subtle">Soft borders</option><option value="normal">Normal borders</option><option value="none">No borders</option></select>
-          <select id="ePanelShow" aria-label="Show a closed panel"><option value="">Closed panels...</option></select>
-          <button type="button" class="quiet ico" id="ePanelReset" data-icon="rotate-ccw" data-tip="Put every panel back where it was">Reset layout</button>
+          <select id="ePanelShow" aria-label="Show a closed panel"><option value="">Panels...</option></select>
+          <dialog id="eLayoutDlg" class="layoutdlg" aria-label="Create a layout">
+            <h3>Create a layout</h3>
+            <p class="hint">Drag the boxes to place the panels, rename them, hide the ones you do not need, then save.</p>
+            <div id="eLayoutBoard" class="lboard"></div>
+            <div id="eLayoutRows" class="lrows"></div>
+            <label>Layout name <input id="eLayoutName" maxlength="30" placeholder="My layout"></label>
+            <div class="row"><button type="button" id="eLayoutSave">Save</button><button type="button" class="quiet" id="eLayoutDel">Delete saved</button><button type="button" class="quiet" id="eLayoutCancel">Cancel</button></div>
+          </dialog>
         </span>
-        <button type="button" class="quiet tool ico" id="eKeysHelp" data-icon="keyboard" data-tip="See and change the keyboard shortcuts" data-key="?">Shortcuts</button>
+        <button type="button" class="quiet tool ico" id="eKeysHelp" data-icon="keyboard" hidden style="display:none" data-key="?">Shortcuts</button>
       </div>
       <div class="emain">
         <div class="eleft">
@@ -1076,14 +1119,26 @@
         <button type="button" class="ico" id="eExtract" data-icon="arrow-up-to-line" data-tip="Extract the marked range (I and O keys) or the selected piece onto a track of its own. Your main video stays whole. Hold Shift to take it out of the main video." data-key="Alt+E">Extract range</button>
         <button type="button" class="ico" id="eFrame" aria-pressed="false" data-icon="frame" data-tip="Frame by frame: the preview moves one frame at a time (arrows, mouse wheel or the step buttons) so you can cut very exactly" data-key="Alt+F">Frame by frame</button>
         <span class="sep"></span>
+        <button type="button" class="ico" id="eFlip" data-icon="flip-horizontal" aria-haspopup="menu" data-tip="Flip: reverse, mirror or rotate the selected clip (video, picture, text or sound)" data-key="Alt+M">Flip</button>
+        <button type="button" class="ico" id="eRmBg" data-icon="scan" data-tip="Remove the background of the selected video or picture (a person, animal, product or logo stays)">Remove background</button>
+        <button type="button" class="ico" id="eEnhance" data-icon="wand-sparkles" aria-haspopup="menu" data-tip="Enhance: stabilise, better quality, clearer voice, less noise. Point here to see the choices.">Enhance</button>
+        <button type="button" class="ico" id="eRecord" aria-pressed="false" data-icon="mic" data-tip="Voiceover: record your voice while the video plays. It lands on its own row at the red line." data-key="Alt+R">Voiceover</button>
+        <span class="sep"></span>
+        <button type="button" class="ico" id="eLink" aria-pressed="false" data-icon="link" data-tip="Linkage: when on, a clip you drop, paste or extract onto another row starts at the beginning (0:00). When off it stays exactly where you put it." data-key="Alt+L">Linkage</button>
+        <button type="button" class="ico" id="eMagnet" aria-pressed="false" data-icon="magnet" data-tip="Track magnet: clips snap hard to each other, and deleting a clip closes the gap on its row" data-key="Alt+N">Track magnet</button>
+        <span class="sep"></span>
         <button type="button" class="ico" id="eAddTrack" data-icon="list-plus" data-tip="Add a track: more video rows (V2, V3 ...), sound rows or text rows in this same timeline">Add track</button>
         <span class="sep"></span>
         <button type="button" class="ico" id="eGroup" data-icon="group" data-tip="Group the selected items" data-key="Ctrl+G">Group</button>
         <button type="button" class="ico" id="eCompound" data-icon="layers" data-tip="Make a compound clip" data-key="Alt+G">Compound clip</button>
         <button type="button" class="ico" id="eSnap" aria-pressed="true" data-icon="magnet" data-tip="Snapping on / off" data-key="N">Snap on</button>
         <span class="sep"></span>
-        <button type="button" class="ico" id="eZoomOut" data-icon="zoom-out" data-tip="Zoom the timeline out" data-key="Ctrl+-">Zoom out</button>
-        <button type="button" class="ico" id="eZoomIn" data-icon="zoom-in" data-tip="Zoom the timeline in" data-key="Ctrl+=">Zoom in</button>
+        <span class="zoombox" role="group" aria-label="Timeline zoom">
+          <span class="zi" aria-hidden="true" data-icon="search"></span>
+          <button type="button" class="ico" id="eZoomOut" data-icon="minus" data-tip="Zoom the timeline out" data-key="Ctrl+-">Zoom out</button>
+          <input type="range" id="eZoomSlider" min="0" max="1000" value="400" aria-label="Timeline zoom" data-tip="Drag to zoom the timeline">
+          <button type="button" class="ico" id="eZoomIn" data-icon="plus" data-tip="Zoom the timeline in" data-key="Ctrl+=">Zoom in</button>
+        </span>
         <button type="button" class="ico" id="eZoomFit" data-icon="maximize-2" data-tip="Fit the whole timeline" data-key="Shift+Z">Fit</button>
         <button type="button" class="quiet ico" id="eNew" data-icon="eraser" data-tip="Clear everything on the timeline" data-key="Ctrl+N">Clear all</button>
         <span id="eTotal" class="hint" style="margin:0"></span>
@@ -1289,6 +1344,7 @@
         <label class="field"><span>Spacing</span><select id="densitySel"><option value="comfortable">Comfortable</option><option value="compact">Compact</option><option value="spacious">Spacious</option></select></label>
         <label class="field"><span>Interface size</span><select id="scaleSel"><option value="100">100%</option><option value="90">90%</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option></select></label>
         <label class="field"><span>Icon size</span><select id="iconSel"><option value="small">Small (like CapCut)</option><option value="normal">Normal</option><option value="large">Large</option></select></label>
+        <label class="field"><span>Window frame (restart the app to apply)</span><select id="frameSel"><option value="own">Borderless (ShortsForge draws its own title bar)</option><option value="system">Normal Windows title bar</option></select></label>
         <label class="field"><span>Sidebar</span><select id="railSel"><option value="labels">Icons and names</option><option value="icons">Icons only (slim)</option></select></label>
         <label class="field"><span>Top bar</span><select id="barSel"><option value="on">Show</option><option value="off">Hide</option></select></label>
         <label class="sync"><input type="checkbox" id="bigScroll"> Big scroll bars</label>
@@ -1501,12 +1557,28 @@
   applyLook(store.get('sf-look'));
 
 
+
+  // ---- borderless window buttons (only used when the app draws its own title strip) ----
+  // WHY: the normal Windows title bar is gone, so these three buttons and the drag strip replace it.
+  // HOW: each button tells the server, and the server asks the window (desktop.py window_ctl).
+  (function winbar() {
+    const send = action => { api('/api/window', { action }).catch(() => {}); };
+    const m = $('#wbMin'), x = $('#wbMax'), c = $('#wbClose'); if (!m) return;
+    m.addEventListener('click', () => send('min'));
+    x.addEventListener('click', () => send('max'));
+    c.addEventListener('click', () => send('close'));
+    $('#wbDrag').addEventListener('dblclick', () => send('max'));
+  })();
+
   // ---- menu bar (File / Edit / View / Clip / Sequence / Effects / Window / Help), like NovaCut ----
   // WHY: you asked for NovaCut's menu bar. Each item simply presses a button that already exists
   //      (or opens a screen), so there is no second copy of any logic to keep in sync.
   // HOW TO IMPROVE: show each item's shortcut next to its name by reading the shortcut list.
   (function menus() {
     const bar = $('#menubar'); if (!bar) return;
+    // Shows or hides the whole top bar and remembers it (saved with the other settings, so it survives a restart).
+    const toggleBar = () => { const off = store.get('sf-bar') !== 'off'; store.set('sf-bar', off ? 'off' : 'on'); applyAppearance(); toast(off ? 'Top bar hidden. Press Ctrl+Shift+M to show it again.' : 'Top bar shown.'); };
+    document.addEventListener('keydown', e => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); toggleBar(); } });
     const press = sel => () => { const b = $(sel); if (b && !b.disabled) b.click(); else toast('Open the Editor first.'); };
     const edit = sel => () => { setView('editor'); setTimeout(press(sel), 150); };
     const lib = name => () => { setView('editor'); setTimeout(() => { const b = $(`[data-lib="${name}"]`); if (b) b.click(); }, 150); };
@@ -1518,11 +1590,13 @@
         ['Extract range to a track', edit('#eExtract')]],
       View: [['Zoom in', edit('#eZoomIn')], ['Zoom out', edit('#eZoomOut')], ['Fit timeline', edit('#eZoomFit')], ['Snapping on / off', edit('#eSnap')], '-',
         ['Full screen preview', edit('#eFull')], ['Dark / light', () => { const b = $('.toggle-theme'); if (b) b.click(); }]],
-      Clip: [['Add a track...', edit('#eAddTrack')], ['Frame by frame', edit('#eFrame')], '-', ['Freeze frame', edit('#eFreeze')], ['Group', edit('#eGroup')], ['Compound clip', edit('#eCompound')]],
+      Clip: [['Add a track...', edit('#eAddTrack')], ['Frame by frame', edit('#eFrame')], '-', ['Freeze frame', edit('#eFreeze')], ['Group', edit('#eGroup')], ['Compound clip', edit('#eCompound')], '-',
+        ['Flip: reverse / mirror / rotate...', edit('#eFlip')], ['Remove background...', edit('#eRmBg')], ['Enhance...', edit('#eEnhance')], ['Record a voiceover', edit('#eRecord')], '-',
+        ['Linkage on / off', edit('#eLink')], ['Track magnet on / off', edit('#eMagnet')]],
       Sequence: [['New timeline in this sequence', edit('#eTlNew')], ['New sequence...', () => { setView('editor'); setTimeout(() => { const b = $('#eSeqNew'); if (b) b.click(); }, 150); }], ['Clear the timeline', edit('#eNew')]],
       Effects: [['Looks', lib('looks')], ['Text', lib('text')], ['Stickers', lib('stickers')], ['Filters', lib('filters')], ['Effects', lib('effects')], ['Transitions', lib('transitions')], ['Media', lib('media')]],
-      Window: [['Show all panels', () => { setView('editor'); setTimeout(() => { const b = $('#ePanelReset'); if (b) b.click(); }, 150); }], ['Slim sidebar (icons only)', () => { store.set('sf-rail', document.documentElement.dataset.rail === 'icons' ? 'labels' : 'icons'); applyAppearance(); }],
-        ['Show / hide top bar', () => toast('Use Settings > Look > Top bar.')]],
+      Window: [['Show all panels', () => { setView('editor'); setTimeout(() => { const b = $('#ePanelShow'); if (b) { b.value = 'd:default'; b.dispatchEvent(new Event('change')); } }, 150); }], ['Slim sidebar (icons only)', () => { store.set('sf-rail', document.documentElement.dataset.rail === 'icons' ? 'labels' : 'icons'); applyAppearance(); }],
+        ['Show / hide top bar (Ctrl+Shift+M)', () => toggleBar()]],
       Help: [['Keyboard shortcuts', edit('#eKeysHelp')], ['Ask Forge', () => setView('ask')], ['Teach Forge', () => setView('teach')]],
     };
     bar.innerHTML = Object.keys(MENUS).map(n => `<div class="mn"><button type="button" class="mnb" aria-haspopup="true" aria-expanded="false">${n}</button><div class="mnl" role="menu" hidden></div></div>`).join('');
@@ -1673,6 +1747,7 @@
     if (g('sf-bar') === 'off') r.dataset.bar = 'off'; else delete r.dataset.bar;
     r.dataset.icons = g('sf-icons') || 'small';                      // small is the default (CapCut-like)
     if ($('#iconSel')) $('#iconSel').value = r.dataset.icons;
+    if ($('#frameSel')) $('#frameSel').value = store.get('sf-frame') || 'own';
     if ($('#railSel')) { $('#railSel').value = g('sf-rail') === 'icons' ? 'icons' : 'labels'; $('#barSel').value = g('sf-bar') === 'off' ? 'off' : 'on'; }
     if ($('#accentSel')) { $('#accentSel').value = accent || '#7c6cff'; $('#densitySel').value = d || 'comfortable'; $('#scaleSel').value = String(sc); $('#bigScroll').checked = g('sf-bigscroll') === '1'; }
   }
@@ -1684,6 +1759,7 @@
     else if (e.target.id === 'railSel') store.set('sf-rail', e.target.value);
     else if (e.target.id === 'barSel') store.set('sf-bar', e.target.value);
     else if (e.target.id === 'iconSel') store.set('sf-icons', e.target.value);
+    else if (e.target.id === 'frameSel') { store.set('sf-frame', e.target.value); toast('Close and open ShortsForge again to change the window frame.'); }
     else if (e.target.id === 'bigScroll') store.set('sf-bigscroll', e.target.checked ? '1' : '0');
     else return;
     applyAppearance();

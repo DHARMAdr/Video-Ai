@@ -59,7 +59,7 @@ class TrackRules(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["volume"], 1.0)
         self.assertLessEqual(len(got[0]["name"]), 40)
-        self.assertEqual(len(tracks.clean_tracks([{"id": str(i)} for i in range(60)])), tracks.MAX_TRACKS)
+        self.assertEqual(len(tracks.clean_tracks([{"id": str(i)} for i in range(300)])), tracks.MAX_TRACKS)
 
     def test_the_render_check_applies_tracks(self):
         with tempfile.TemporaryDirectory() as t:

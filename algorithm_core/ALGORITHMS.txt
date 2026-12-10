@@ -1,0 +1,47 @@
+ALGORITHMS - how each core algorithm of ShortsForge works (plain English)
+=======================================================================
+These files are COPIES of the ShortsForge core, with the package imports flattened so you can drop the
+whole folder into any other software and use it with:  import killfeed  (no other setup, only numpy + ffmpeg).
+The ShortsForge app itself still uses its own copies; nothing here changes the app.
+
+HOW TO USE (any Python project)
+  1. Copy this folder next to your code.   2. pip install numpy   3. Install ffmpeg (it must be on PATH).
+  4. In your code:  import sys; sys.path.insert(0, "algorithm_core");  import killfeed, highlights
+  Run  python selftest.py  inside this folder to prove everything imports and the maths works.
+
+1. KILL DETECTION  (killfeed.py, picture.py, imgio.py, namefeed.py)   <- the "profile"/kill code, UNCHANGED copy
+   Goal: find the moments YOU got a kill in gameplay by watching the kill feed (top-right list of kills).
+   Steps:
+     a. picture.py: find the real game picture (cut off black borders) so all measurements are relative to the game.
+     b. killfeed.scan_frames: ffmpeg crops only the feed area (ROI) and samples it ~8 times a second as raw pixels.
+     c. highlight_mask: a pixel is "highlighted" when its hue/saturation/brightness match your kill colour (profile).
+     d. find_rows / find_border_rows / find_outline_rows: group matching scan-lines into horizontal bands that touch
+        the right edge; one band about one row tall = one kill-feed entry. Too-tall bands (screen flashes) are dropped.
+     e. smooth_counts: median over a few samples so a single noisy frame cannot fake a kill.
+     f. counts_to_kill_times: every increase of the smoothed row count is one kill at that time.
+     g. namefeed.py (optional): reads the name side so your kills are told apart from deaths (names touching the right edge).
+   Inputs: video path, info (width/height/fps from ingest.probe), gp = game profile dict (colours, feed area).
+   Output: list of kill times in seconds.   Limits: HUD scale / colour-blind mode need calibration; two events inside 1/8 s merge.
+
+2. PLAY GROUPING & RANKING  (highlights.py)
+   Goal: turn kill times into clips.  group_plays joins kills closer than a gap into one "play" (double, triple ...),
+   label_for names it, score_play rates it (more kills, faster = better, plus audio/visual signals), select_plays
+   picks the best N without overlapping, hashtags_for suggests tags.
+
+3. SPEECH "VIRAL MOMENT" SCORING  (segments.py, scoring.py)
+   Goal: for talking videos, find strong 20-60 second moments.  segments.to_sentences turns a transcript (Whisper)
+   into sentences; build_candidates joins sentences into candidate clips; score_candidate gives 0-100 from
+   hook (strong first sentence), pace (words per second), emotion words, completeness (starts and ends cleanly) and
+   visual signals; pick_top keeps the best ones without overlap.  Weights live in viral_profile.json.
+
+4. OBJECT / SUBJECT TRACKING  (tracking.py)
+   Goal: keep a moving subject centred when turning wide video into vertical.  Takes small grey frames, picks corner
+   points inside the box (goodFeaturesToTrack), follows them with optical flow, and falls back to template search when
+   the points are lost; simplify() thins the path (Douglas-Peucker like) so it is smooth and small.
+
+5. EXTRA (in the main app, not copied here because they need AI models): background removal (matting.py, uses a
+   segmentation model), auto reframe (reframe.py), captions (captions.py, Whisper), tracks (tracks.py: hidden / muted /
+   layer rules for timeline rows).
+
+HOW TO IMPROVE any of them: tune the numbers in the profile first (cheapest), add tests with a short recorded clip,
+and keep each function small so it can be tested on its own.

@@ -24,7 +24,10 @@
   const LOOKS = { 'gaming punch': { filter: 'vivid', effect: 'zoom punch', contrast: 1.15 }, 'film night': { filter: 'cinematic', effect: 'vignette', brightness: -0.05 },
     'old tape': { filter: 'vintage', effect: 'vhs' }, 'dream': { filter: 'warm', effect: 'none', brightness: 0.06, contrast: 0.9 }, 'comic edge': { filter: 'vivid', effect: 'edge glow' }, 'plain': { filter: 'none', effect: 'none', brightness: 0, contrast: 1, saturation: 1 } };
   const TITLES = { 'big hook': { size: 130, color: '#ffe14d', style: 'outline', anim: 'pop', y: 0.18 }, 'subtitle': { size: 70, color: '#ffffff', style: 'box', anim: 'fade', y: 0.8 },
-    'side note': { size: 60, color: '#7df9ff', style: 'plain', anim: 'slide left', y: 0.3 }, 'rising': { size: 100, color: '#ff5c8a', style: 'outline', anim: 'slide up', y: 0.65 } };
+    'side note': { size: 60, color: '#7df9ff', style: 'plain', anim: 'slide left', y: 0.3 }, 'rising': { size: 100, color: '#ff5c8a', style: 'outline', anim: 'slide up', y: 0.65 },
+    'neon': { size: 90, color: '#39ff14', style: 'outline', anim: 'pop', y: 0.5 }, 'caption box': { size: 56, color: '#ffffff', style: 'box', anim: 'fade', y: 0.88 },
+    'gold title': { size: 120, color: '#ffd700', style: 'outline', anim: 'fade', y: 0.4 }, 'small tag': { size: 40, color: '#ffffff', style: 'box', anim: 'none', y: 0.08 },
+    'red alert': { size: 110, color: '#ff2d2d', style: 'outline', anim: 'pop', y: 0.25 }, 'soft white': { size: 80, color: '#f5f5f5', style: 'plain', anim: 'fade', y: 0.55 } };
   const LIST = { v: 'segments', o: 'overlays', t: 'texts', a: 'audio' };
   const FRAME = 1 / 30;
   let line = EMPTY(), sel = null, undo = [], redo = [], choices = null, saveTimer = 0;
@@ -69,32 +72,55 @@
   const trk = id => (line.tracks || []).find(t => t.id === id);
   const trkOf = (k, item) => k === 'v' ? trk('main') : (trk(item && item.track) || trk(KIND_DEFAULT[k]));
   const lockedItem = (k, item) => !!(trkOf(k, item) || {}).locked;
+  // v0.20: a new timeline starts with ONE row only (the main video, named after the video). Rows for pictures,
+  // texts, sounds and extra videos appear by themselves the moment you add one (see dest below), and empty
+  // rows that were only the old pre-made V2 / T1 / A1 are removed. Rows you made yourself stay.
+  const AUTO_ROWS = { tx: 'T1', ov: 'V2', snd: 'A1' };
+  const END = 14400;                          // 'until the video ends' marker and the longest timeline (4 hours); same as the server
+  const MAX_TRACKS = 200;                     // "no limit": 200 rows is far more than a screen can show
   function ensureTracks() {                   // runs on every draw: older drafts and new timelines get their rows here
     if (!Array.isArray(line.tracks)) line.tracks = [];
-    if (!line.tracks.length) line.tracks = [trackBase('tx', 'T1', 3), trackBase('ov', 'V2', 2), trackBase('main', 'V1', 0), trackBase('snd', 'A1', 1)];
     if (!trk('main')) line.tracks.push(trackBase('main', 'V1', 0));
+    const used = new Set(['t', 'o', 'a'].flatMap(k => line[LIST[k]].map(x => x.track)));
+    line.tracks = line.tracks.filter(t => !(AUTO_ROWS[t.id] === t.name && !used.has(t.id) && t.id !== activeTrack));   // old empty pre-made rows go
     line.tracks.forEach((t, n) => {
       t.name = String(t.name || t.id).slice(0, 40); t.layer = Number.isFinite(+t.layer) ? +t.layer : n;
-      t.volume = Number.isFinite(+t.volume) ? +t.volume : 1; t.locked = !!t.locked; t.hidden = !!t.hidden && t.id !== 'main'; t.muted = !!t.muted;
+      t.volume = Number.isFinite(+t.volume) ? +t.volume : 1; t.locked = !!t.locked; t.hidden = !!t.hidden; t.muted = !!t.muted;
     });
+    const main = trk('main');                  // the main row carries the video's own name until you rename it
+    if ((main.name === 'V1' || main.auto) && line.segments.length) { main.name = name(line.segments[0].source).replace(/\.[^.]+$/, '').slice(0, 40) || 'V1'; main.auto = true; }
     for (const k of ['t', 'o', 'a']) for (const item of line[LIST[k]]) {
       if (trk(item.track)) continue;
-      const id = KIND_DEFAULT[k];
-      if (!trk(id)) {                         // a default row that was deleted comes back only when something needs it
-        const main = line.tracks.findIndex(t => t.id === 'main');
-        line.tracks.splice(k === 't' ? 0 : k === 'o' ? Math.max(0, main) : line.tracks.length, 0, trackBase(id, k === 't' ? 'T1' : k === 'o' ? 'V2' : 'A1', k === 't' ? 3 : k === 'o' ? 2 : 1));
+      const id = KIND_DEFAULT[k];              // an old draft whose row is missing: bring the usual row back
+      if (!trk(id)) {
+        const m = line.tracks.findIndex(t => t.id === 'main');
+        line.tracks.splice(k === 't' ? 0 : k === 'o' ? Math.max(0, m) : line.tracks.length, 0, trackBase(id, AUTO_ROWS[id], k === 't' ? 3 : k === 'o' ? 2 : 1));
       }
       item.track = id;
     }
     if (!trk(activeTrack)) activeTrack = 'main';
   }
-  function dest(k) {                          // the row a new item goes to: the chosen row, else the usual one for that kind
+  // What kind of things does a row hold? 'a' sounds, 't' texts, 'v' pictures / videos, '' empty (takes anything).
+  function rowKind(T) {
+    const kinds = new Set();
+    for (const k of ['t', 'o', 'a']) line[LIST[k]].forEach(x => { if (x.track === T.id) kinds.add(k === 'o' ? 'v' : k); });
+    return kinds.size === 1 ? [...kinds][0] : kinds.size ? 'mixed' : '';
+  }
+  const spanOf = (k, x) => [x.start, k === 'a' && x.end >= END ? Math.max(total(), x.start + 1) : x.end];
+  function rowFree(T, a, b) {                  // true when nothing on this row overlaps a..b
+    return ['t', 'o', 'a'].every(k => line[LIST[k]].every(x => { if (x.track !== T.id) return true; const [p, q] = spanOf(k, x); return q <= a + 0.001 || p >= b - 0.001; }));
+  }
+  // The row a NEW item goes to (v0.20):
+  //   1. the row you chose (click its name) if it is free for that time,
+  //   2. else a row of the same kind that is free at that time (so pictures one after another share a row),
+  //   3. else a brand-new row: sounds go BELOW the main video, everything else ABOVE it (newest on top).
+  function dest(k, at = now, len = 3) {
+    const want = k === 'o' ? 'v' : k, b = at + len;
     const T = trk(activeTrack);
-    if (T && T.id !== 'main' && !T.locked) return T.id;
-    const d = trk(KIND_DEFAULT[k]);
-    if (d && !d.locked) return d.id;
-    const free = (line.tracks || []).find(t => t.id !== 'main' && !t.locked);
-    return free ? free.id : KIND_DEFAULT[k];
+    if (T && T.id !== 'main' && !T.locked && ['', want].includes(rowKind(T)) && rowFree(T, at, b)) return T.id;
+    const same = line.tracks.find(t => t.id !== 'main' && !t.locked && rowKind(t) === want && rowFree(t, at, b));
+    if (same) return same.id;
+    return newTrack(want === 'v' ? 'v' : want).id;
   }
 
   // ---- history and saving ------------------------------------------------------------------
@@ -175,13 +201,17 @@
   function element(key, make) { if (!media.has(key)) media.set(key, make()); return media.get(key); }
   function drawLayers() {
     const shown = [];
+    const mainHidden = !!(trk('main') || {}).hidden && !showingResult;          // a hidden main row: its picture and sound are not shown
+    video.style.opacity = mainHidden ? '0' : '';
+    if (mainHidden) video.muted = true; else if (video.dataset.wasHidden) video.muted = muted;
+    video.dataset.wasHidden = mainHidden ? '1' : '';
     if (!showingResult) {
       line.overlays.forEach((o, i) => {
         if (now < o.start || now > o.end) return;
         const T = trkOf('o', o) || {};
         if (T.hidden) return;                                       // a hidden track is not shown (or exported)
         const el = element(o.kind + o.source + i + o.color, () => {
-          if (o.kind === 'sticker') { const d = document.createElement('div'); d.innerHTML = `<svg viewBox="0 0 100 100" width="100%" style="display:block;fill:#${esc(o.color)};stroke:#${esc(o.color)}">${STICKER[o.source]}</svg>`; return d; }
+          if (o.kind === 'sticker') { const d = document.createElement('div'); if (String(o.source).startsWith('emoji:')) { d.innerHTML = `<div style="font-size:${Math.max(20, Math.round(Math.min(video.clientWidth, video.clientHeight) * (o.scale || 0.25) * 0.9))}px;line-height:1;text-align:center">${esc(o.source.slice(6))}</div>`; } else d.innerHTML = `<svg viewBox="0 0 100 100" width="100%" style="display:block;fill:#${esc(o.color)};stroke:#${esc(o.color)}">${STICKER[o.source] || ''}</svg>`; return d; }
           const m = document.createElement(o.kind === 'image' ? 'img' : 'video'); m.src = fileUrl(o.source); if (o.kind === 'video') m.playsInline = true; return m;
         });
         const k = valueAt(o, now - o.start, { x: o.x, y: o.y, scale: o.scale });
@@ -201,13 +231,14 @@
         if ((trkOf('t', t) || {}).hidden) return;
         const el = element('text' + i, () => document.createElement('div'));
         el.className = 'etext'; el.textContent = t.text;
-        Object.assign(el.style, { left: t.x * 100 + '%', top: t.y * 100 + '%', color: t.color, fontSize: t.size / 19.2 + 'cqh', background: t.style === 'box' ? 'rgba(0,0,0,.7)' : 'transparent', zIndex: '1000' });
+        Object.assign(el.style, { left: t.x * 100 + '%', top: t.y * 100 + '%', color: t.color, fontSize: t.size / 19.2 + 'cqh', transform: `translate(-50%,-50%) rotate(${t.rotate || 0}deg) scaleX(${t.mirror ? -1 : 1})`, background: t.style === 'box' ? 'rgba(0,0,0,.7)' : 'transparent', zIndex: '1000' });
         el.dataset.k = 't'; el.dataset.i = i; shown.push(el);
       });
     }
     shown.forEach(el => el.classList.toggle('sel', !!sel && sel.k === el.dataset.k && sel.i === +el.dataset.i));
     [...layers.children].forEach(el => { if (!shown.includes(el)) { el.pause && el.pause(); el.remove(); } });
     shown.forEach(el => { if (el.parentNode !== layers) layers.appendChild(el); });
+    drawHandles();
     line.audio.forEach((a, i) => {
       const el = element('audio' + a.path + i, () => new Audio(fileUrl(a.path)));
       const T = trkOf('a', a) || {};
@@ -239,7 +270,7 @@
 
   // ---- timeline ------------------------------------------------------------------------------
   // A sound with end 600 means "until the video ends", so it does not make the timeline longer.
-  const total = () => Math.max(mainLength(), ...['o', 't', 'a'].flatMap(k => line[LIST[k]].map(x => x.end < 600 ? x.end : x.start + 1)), 0);
+  const total = () => Math.max(mainLength(), ...['o', 't', 'a'].flatMap(k => line[LIST[k]].map(x => x.end < END ? x.end : x.start + 1)), 0);
   function strip(path, kind) {              // null until it has arrived, then draw again
     const key = kind + path;
     if (!strips.has(key)) {
@@ -269,7 +300,7 @@
     const item = line[LIST[k]][i], width = Math.max(18, (b - a) * pps);
     const on = (sel && sel.k === k && sel.i === i) || extra.has(item);
     const inside = k === 'v' ? film(item, width) : k === 'a' ? wave(item, width) : '';
-    return `<div class="item${on ? ' sel' : ''}${cls}${lockedItem(k, item) ? ' lock' : ''}" data-k="${k}" data-i="${i}" style="left:${a * pps}px;width:${width}px;top:${3 + row * 30}px" title="${esc(label)}">${inside}<i class="l"></i>${esc(label)}<i class="r"></i></div>`;
+    return `<div class="item${on ? ' sel' : ''}${cls}${lockedItem(k, item) ? ' lock' : ''}" data-k="${k}" data-i="${i}" tabindex="0" style="left:${a * pps}px;width:${width}px;top:${3 + row * 30}px" title="${esc(label)}">${inside}<i class="l"></i>${esc(label)}<i class="r"></i></div>`;
   }
   // Everything that sits on one track (texts, overlays and sounds mixed). Items that overlap in time get their
   // own sub-row, so none of them hides another.
@@ -292,15 +323,15 @@
   function headHtml(T, h) {
     const main = T.id === 'main', nm = esc(T.name);
     return `<div class="thead${T.hidden ? ' off' : ''}" data-tr="${esc(T.id)}" aria-current="${activeTrack === T.id}" style="height:${h}px" title="${nm}: click to choose this row (new things are added to the chosen row). Double-click the name to rename.">` +
-      `<span class="tn">${nm}</span>` +
+      `<span class="hgrip" title="Drag up or down to change the order of the rows" aria-hidden="true">${ic('grip-vertical')}</span><span class="tn">${nm}</span>` +
       `<button type="button" data-ta="lock" aria-pressed="${T.locked}" aria-label="Lock ${nm}" title="${T.locked ? 'Unlock this track' : 'Lock this track: nothing on it can be moved or cut'}">${ic(T.locked ? 'lock' : 'lock-open')}</button>` +
-      (main ? '' : `<button type="button" data-ta="hide" aria-pressed="${T.hidden}" aria-label="Hide ${nm}" title="${T.hidden ? 'Show this track again' : 'Hide this track (it is also left out of the result)'}">${ic(T.hidden ? 'eye-off' : 'eye')}</button>`) +
+      (`<button type="button" data-ta="hide" aria-pressed="${T.hidden}" aria-label="Hide ${nm}" title="${T.hidden ? 'Show this track again' : 'Hide this track (it is also left out of the result)'}">${ic(T.hidden ? 'eye-off' : 'eye')}</button>`) +
       `<button type="button" data-ta="mute" aria-pressed="${T.muted}" aria-label="Mute ${nm}" title="${T.muted ? 'Unmute this track' : 'Mute this track'}">${ic(T.muted ? 'volume-x' : 'volume-2')}</button>` +
       `<button type="button" data-ta="menu" aria-label="More for ${nm}" title="Rename, move, volume, delete">${ic('ellipsis')}</button></div>`;
   }
   function draw() {
     const width = Math.max(scroller.clientWidth - 2, (total() + 5) * pps);
-    const every = [0.5, 1, 2, 5, 10, 30, 60].find(s => s * pps >= 60) || 120;
+    const every = [0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600].find(s => s * pps >= 60) || 7200;
     let ruler = '';
     for (let t = 0; t * pps < width; t += every) ruler += `<span style="left:${t * pps}px">${SF.tc(t)}</span>`;
     const mark = line.range ? `<div class="mark" style="left:${line.range.in * pps}px;width:${Math.max(0, line.range.out - line.range.in) * pps}px"></div>` : '';
@@ -323,7 +354,7 @@
     $('#eMusicName').textContent = line.music ? name(line.music.path) : 'No music';
     $('#eMusicVol').value = line.music ? line.music.volume : 0.35;
     stageShape();
-    inspector(); drawHead(); drawLayers(); drawOutputs();
+    inspector(); drawHead(); drawLayers(); drawOutputs(); paintZoom();
   }
   // The preview frame follows the chosen output shape. Before, only names like "9:16" were understood, so
   // "original" and typed sizes such as 1280x720 silently kept the tall phone frame.
@@ -358,22 +389,17 @@
     }
   }
   function snapTo(t, skip) {
-    if (!snap) return t;
+    if (!snap && !magnet) return t;
     const points = [0, now, ...layout().flatMap(o => o.s === skip ? [] : [o.at, o.at + o.len]), ...['o', 't', 'a'].flatMap(k => line[LIST[k]].flatMap(x => x === skip ? [] : [x.start, x.end]))];
     const near = points.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a, 1e9);
-    return Math.abs(near - t) * pps < 8 ? near : t;
+    return Math.abs(near - t) * pps < (magnet ? 22 : 8) ? near : t;
   }
   const timeAt = e => Math.max(0, (e.clientX - tracks.getBoundingClientRect().left) / pps);
 
   tracks.addEventListener('pointerdown', e => {
     const el = e.target.closest('.item');
-    if (!el) {                                   // click on ruler or empty space = move playhead
-      const go = ev => { showingResult = false; seek(snapTo(timeAt(ev))); };
-      go(e); if (!e.target.closest('.ruler')) { sel = null; extra.clear(); draw(); }
-      const up = () => { removeEventListener('pointermove', go); removeEventListener('pointerup', up); };
-      addEventListener('pointermove', go); addEventListener('pointerup', up);
-      return;
-    }
+    if (e.button === 2) return;                  // right-click opens the menu (see "right-click menu" below)
+    if (!el) { emptyDown(e); return; }           // ruler: move the playhead. Empty space: click clears, drag draws a selection box.
     e.preventDefault();
     const k = el.dataset.k, i = +el.dataset.i, item = line[LIST[k]][i], edge = e.target.closest('i');
     if (e.ctrlKey || e.metaKey || e.shiftKey) {        // add to (or take out of) the selection
@@ -431,7 +457,7 @@
         }
         else if (edge.className === 'l') item.start = round(Math.min(orig.end - 0.2, Math.max(0, snapTo(orig.start + d, item))));
         else item.end = round(Math.max(orig.start + 0.2, snapTo(orig.end + d, item)));
-        el.style.left = item.start * pps + 'px'; el.style.width = Math.max(18, (Math.min(item.end, 600) - item.start) * pps) + 'px';
+        el.style.left = item.start * pps + 'px'; el.style.width = Math.max(18, (Math.min(item.end, END) - item.start) * pps) + 'px';
         if (!edge) { el.style.transform = `translateY(${ev.clientY - y0}px)`; dropOn(ev); }
       }
     };
@@ -448,6 +474,7 @@
       }
       if (target && k !== 'v' && target.dataset.tr !== item.track) {      // dropped on another track: it moves there
         item.track = target.dataset.tr; group.forEach(g => { g.item.track = item.track; });
+        if (linkage) { const base = item.start; [item, ...group.map(g => g.item)].forEach(it => { const len = it.end - it.start; it.start = round(it.start - base); it.end = round(it.start + len); }); }   // Linkage: lands at the start of the row
       }
       if (target && k === 'v' && target.dataset.tr !== 'main') {          // a main piece dropped on another track becomes a clip there
         if (!pieceToTrack(item, Math.max(0, round(snapTo(from + (ev.clientX - x0) / pps, null))), target.dataset.tr, ev.shiftKey)) draw();
@@ -524,7 +551,7 @@
     const all = chosen(), gone = new Set(all.filter(x => !lockedItem(x.k, x.item)).map(x => x.item));
     if (!all.length) return SF.toast('Click something on the timeline first.');
     if (!gone.size) return SF.toast('That track is locked. Click its lock to unlock it.');
-    edit(() => { for (const name of Object.values(LIST)) line[name] = line[name].filter(x => !gone.has(x)); sel = null; extra.clear(); });
+    edit(() => { const removed = all.filter(x => gone.has(x.item)); for (const name of Object.values(LIST)) line[name] = line[name].filter(x => !gone.has(x)); if (magnet) closeGaps(removed); sel = null; extra.clear(); });
   }
   function copy() { const all = chosen(); if (all.length) clipboard = all.map(x => ({ k: x.k, item: JSON.stringify(x.item) })); }
   function choose(list) {                        // select this list of items
@@ -563,7 +590,7 @@
     edit(() => {
       const s = o.s, at = line.audio.findIndex(a => a.from === s.source && Math.abs(a.start - o.at) < 0.05);
       if (at >= 0) { line.audio.splice(at, 1); s.volume = 1; return; }
-      line.audio.push({ path: s.source, from: s.source, start: round(o.at), end: round(o.at + o.len), src_start: s.start, volume: s.volume || 1, fade_in: 0, fade_out: 0, track: dest('a') });
+      line.audio.push({ path: s.source, from: s.source, start: round(o.at), end: round(o.at + o.len), src_start: s.start, volume: s.volume || 1, fade_in: 0, fade_out: 0, track: dest('a', now, Math.max(1, total() - now)) });
       s.volume = 0;
     });
   }
@@ -582,8 +609,8 @@
     const next = direction > 0 ? points.find(p => p > now + 0.02) : points.filter(p => p < now - 0.02).pop();
     if (next !== undefined) seek(next);
   }
-  function zoom(factor) { pps = Math.min(400, Math.max(4, pps * factor)); draw(); }
-  const fit = () => { pps = Math.min(400, Math.max(4, (scroller.clientWidth - 20) / Math.max(1, total()))); draw(); };
+  function zoom(factor) { pps = Math.min(400, Math.max(0.02, pps * factor)); draw(); }
+  const fit = () => { pps = Math.min(400, Math.max(0.02, (scroller.clientWidth - 40) / (Math.max(1, total()) + 5))); scroller.scrollLeft = 0; draw(); };     // the WHOLE timeline fits the screen, however long it is
   function nudgeVolume(d) { const item = current(); if (!item || item.volume === undefined) return; edit(() => { item.volume = round(Math.min(3, Math.max(0, item.volume + d))); }); }
   function mark(which) {
     edit(() => {
@@ -655,9 +682,9 @@
     ['[', 'Select everything left of the red line', () => side(true)], [']', 'Select everything right of it', () => side(false)],
     ['Ctrl+A', 'Select everything', () => choose(everyItem())], ['Escape', 'Select nothing', () => choose([])],
     ['A', 'Select mode', () => setMode('select')], ['B', 'Split mode', () => setMode('split')], ['I', 'Mark in', () => mark('in')], ['O', 'Mark out', () => mark('out')], ['Alt+X', 'Clear marks', () => edit(() => { line.range = null; })],
-    ['Ctrl+C', 'Copy', copy], ['Ctrl+X', 'Cut', () => { copy(); remove(); }], ['Ctrl+V', 'Paste', paste], ['Ctrl+Z', 'Undo', () => step(undo, redo)], ['Ctrl+Shift+Z', 'Redo', () => step(redo, undo)],
-    ['Ctrl+Shift+S', 'Extract / restore sound', extractAudio], ['Ctrl+G', 'Group', group], ['Ctrl+Shift+G', 'Ungroup', ungroup], ['Alt+G', 'Make a compound clip', compound], ['Alt+Shift+G', 'Break a compound clip apart', breakApart], ['Ctrl+R', 'Speed box', () => { const el = document.querySelector('[data-f="speed"]'); if (el) el.focus(); }],
-    ['Ctrl+.', 'Volume up', () => nudgeVolume(0.1)], ['Ctrl+,', 'Volume down', () => nudgeVolume(-0.1)], ['Alt+K', 'Add keyframe', keyframe], ['N', 'Snapping on / off', () => $('#eSnap').click()],
+    ['Ctrl+C', 'Copy', copy], ['Ctrl+X', 'Cut', () => { copy(); remove(); }], ['Ctrl+V', 'Paste (into the chosen row)', () => pasteSmart()], ['Alt+M', 'Flip: reverse, mirror, rotate', () => $('#eFlip').click()], ['Alt+R', 'Record a voiceover', () => voiceover()], ['Alt+L', 'Linkage on / off', () => toggleLink()], ['Alt+N', 'Track magnet on / off', () => toggleMagnet()], ['Ctrl+Z', 'Undo', () => step(undo, redo)], ['Ctrl+Shift+Z', 'Redo', () => step(redo, undo)],
+    ['Ctrl+Shift+S', 'Extract / restore sound', () => extractAudio()], ['Ctrl+G', 'Group', () => group()], ['Ctrl+Shift+G', 'Ungroup', () => ungroup()], ['Alt+G', 'Make a compound clip', () => compound()], ['Alt+Shift+G', 'Break a compound clip apart', () => breakApart()], ['Ctrl+R', 'Speed box', () => { const el = document.querySelector('[data-f="speed"]'); if (el) el.focus(); }],
+    ['Ctrl+.', 'Volume up', () => nudgeVolume(0.1)], ['Ctrl+,', 'Volume down', () => nudgeVolume(-0.1)], ['Alt+K', 'Add keyframe', () => keyframe()], ['N', 'Snapping on / off', () => $('#eSnap').click()],
     ['Ctrl+=', 'Zoom timeline in', () => zoom(1.4)], ['Ctrl+-', 'Zoom timeline out', () => zoom(1 / 1.4)], ['Shift+Z', 'Fit timeline', fit], ['Ctrl+Shift+F', 'Full screen preview', () => $('#eFull').click()], ['M', 'Mute / unmute', () => $('#eMute').click()],
     // v0.17: shortcuts from the NovaCut blueprint that were missing (we kept ours where a key clashes, e.g. M = mute)
     ['Ctrl+D', 'Duplicate selected', () => $('#eCopy').click()], ['F', 'Freeze frame', () => $('#eFreeze').click()], ['Ctrl+0', 'Fit timeline', fit],
@@ -692,6 +719,7 @@
   // WHY: choosing from small drop-downs is slow. Here every look, filter, effect, text style, sticker and
   // transition is one click. HOW: each tab builds a row of buttons; clicking applies it to the selected piece
   // (or to every piece when nothing is selected). HOW TO IMPROVE: show a live thumbnail of each look.
+  const EMOJI = ['🔥','❤️','💀','🏆','👑','💯','😂','😎','🤯','😱','👍','👏','🎯','⚡','💥','✨','🎉','🚀','⭐','👀','🙌','💪','🥇','➡️','⬆️','⬇️','⬅️','❓','❗','💬','🎮','⚔️','🛡️','💣','🩸','☠️'];
   let libTab = 'looks', knownVideos = [];
   const piecesToChange = () => (sel && sel.k === 'v') ? [line.segments[sel.i]] : line.segments;
   const LIB = {
@@ -702,7 +730,9 @@
     looks: () => Object.keys(LOOKS).map(n => ({ label: n, icon: 'wand-sparkles', tip: 'Apply this look', run: () => edit(() => piecesToChange().forEach(g => Object.assign(g, LOOKS[n]))) })),
     text: () => Object.keys(TITLES).map(n => ({ label: n, icon: 'type', tip: 'Add text in this style at the red line',
       run: () => edit(() => { line.texts.push({ text: 'Your text', start: round(now), end: round(now + 3), x: 0.5, ...TITLES[n], y: TITLES[n].y, track: dest('t') }); sel = { k: 't', i: line.texts.length - 1 }; }) })),
-    stickers: () => (choices ? choices.stickers : []).map(n => ({ label: n, icon: 'smile', tip: 'Add this sticker', run: () => addLayer('sticker', n, { scale: 0.25 }) })),
+    stickers: () => [...(choices ? choices.stickers : []).map(n => ({ label: n, icon: 'smile', tip: 'Add this shape', run: () => addLayer('sticker', n, { scale: 0.25 }) })),
+      ...EMOJI.map(ch => ({ label: ch, emoji: true, tip: 'Add this sticker', run: () => addLayer('sticker', 'emoji:' + ch, { scale: 0.25 }) })),
+      ...(choices && choices.my_stickers || []).map(p => ({ label: shortName(name(p)), thumb: fileUrl(p), tip: 'Your own sticker: ' + name(p), run: () => addLayer('image', p, { scale: 0.25 }) }))],
     filters: () => (choices ? choices.filters : []).map(n => ({ label: n, icon: 'palette', tip: 'Use this filter', run: () => edit(() => piecesToChange().forEach(g => { g.filter = n; })) })),
     effects: () => (choices ? choices.effects : []).map(n => ({ label: n, icon: 'sparkles', tip: 'Use this effect', run: () => edit(() => piecesToChange().forEach(g => { g.effect = n; })) })),
     transitions: () => (choices ? choices.transitions : []).map(n => ({ label: n, icon: 'blend', tip: 'Use this transition between pieces', run: () => edit(() => { line.transition.type = n; }) })),
@@ -713,7 +743,7 @@
   function drawLib() {
     document.querySelectorAll('#eLib [data-lib]').forEach(b => b.setAttribute('aria-selected', b.dataset.lib === libTab ? 'true' : 'false'));
     libItems = LIB[libTab]();
-    $('#eLibGrid').innerHTML = libItems.length ? libItems.map((it, i) => it.thumb
+    $('#eLibGrid').innerHTML = libItems.length ? libItems.map((it, i) => it.emoji ? `<button type="button" class="chip emojichip" data-i="${i}" title="${esc(it.tip)}" aria-label="Sticker ${esc(it.label)}">${esc(it.label)}</button>` : it.thumb
         ? `<button type="button" class="chip thumbchip" data-i="${i}" title="${esc(it.tip)}"><img src="${it.thumb}" alt="" loading="lazy" width="64" height="36"><span>${esc(it.label)}</span></button>`
         : `<button type="button" class="chip" data-i="${i}" data-icon="${it.icon}" data-tip="${esc(it.tip)}">${esc(it.label)}</button>`).join('')
       : '<span class="hint">Nothing here yet. Add a video to a sequence and it shows up here.</span>';
@@ -799,18 +829,22 @@
     });
   }
   // A new empty row above the chosen one. Returns it (call inside edit()).
-  function newTrack(kind) {
+  function newTrack(kind, where) {
     const letter = { v: 'V', a: 'A', t: 'T' }[kind] || 'V';
     const used = line.tracks.map(t => new RegExp('^' + letter + '(\\d+)$').exec(t.name)).filter(Boolean).map(m => +m[1]);
     const idNum = Math.max(0, ...line.tracks.map(t => +String(t.id).replace(/\D/g, '') || 0)) + 1;
-    const T = trackBase('x' + idNum, letter + (Math.max(0, ...used) + 1), Math.max(0, ...line.tracks.map(t => t.layer)) + 1);
-    line.tracks.splice(Math.max(0, line.tracks.findIndex(t => t.id === activeTrack)), 0, T);
-    activeTrack = T.id;
+    const first = letter === 'V' ? 2 : 1;      // V1 is the main row, so extra video rows start at V2
+    const T = trackBase('x' + idNum, letter + Math.max(first, Math.max(0, ...used) + 1), Math.max(0, ...line.tracks.map(t => t.layer)) + 1);
+    let at;
+    if (where === 'chosen') at = Math.max(0, line.tracks.findIndex(t => t.id === activeTrack));      // the "Add track" button: above the chosen row
+    else if (kind === 'a') at = line.tracks.length;                                                  // sounds go to the bottom, under the main video
+    else at = 0;                                                                                      // pictures / texts / videos: newest on top
+    line.tracks.splice(at, 0, T);
     return T;
   }
   function addTrack(kind) {
-    if (line.tracks.length >= 24) return SF.toast('One timeline can have 24 tracks at most.');
-    edit(() => { newTrack(kind); });
+    if (line.tracks.length >= MAX_TRACKS) return SF.toast('That is a lot of tracks (200). Delete one you do not use.');
+    edit(() => { activeTrack = newTrack(kind, 'chosen').id; });
     SF.toast('New track added above the chosen one. Pick a track (click its name), then add things: they go to the chosen track.');
   }
   $('#eAddTrack').addEventListener('click', e => {
@@ -833,7 +867,7 @@
     const T = trk(trackId);
     if (!T || T.id === 'main') return false;
     if (s.freeze || s.reverse) { SF.toast('Freeze frames and reversed pieces stay on the main video.'); return false; }
-    const i = line.segments.indexOf(s), len = round(s.end - s.start), ov = overlayFrom(s, at, len, trackId, takeOut);
+    const i = line.segments.indexOf(s), len = round(s.end - s.start), ov = overlayFrom(s, linkage ? 0 : at, len, trackId, takeOut);
     edit(() => {
       line.overlays.push(ov); if (takeOut) line.segments.splice(i, 1);
       sel = { k: 'o', i: line.overlays.length - 1 }; extra.clear(); activeTrack = trackId;
@@ -851,13 +885,12 @@
     const picks = layout().filter(o => !o.s.disabled && !o.s.freeze && !o.s.reverse && o.at < b - 0.05 && o.at + o.len > a + 0.05);
     if (!picks.length) return SF.toast('There is no normal video in that range.');
     const T0 = trk(activeTrack);
-    if ((!T0 || T0.id === 'main' || T0.locked) && line.tracks.length >= 24) return SF.toast('One timeline can have 24 tracks at most.');
     let made = [];
     edit(() => {
       let T = trk(activeTrack);
       if (!T || T.id === 'main' || T.locked) T = newTrack('v');
       made = picks.map(o => {
-        const t1 = Math.max(a, o.at), t2 = Math.min(b, o.at + o.len), ov = overlayFrom(o.s, t1, t2 - t1, T.id, takeOut);
+        const t1 = Math.max(a, o.at), t2 = Math.min(b, o.at + o.len), ov = overlayFrom(o.s, t1 - (linkage ? a : 0), t2 - t1, T.id, takeOut);
         ov.src_start = round(o.s.start + (t1 - o.at) * o.s.speed); return ov;
       });
       if (takeOut) {
@@ -1010,11 +1043,11 @@
       `<div class="grid4">${num('brightness', 'Brightness', -0.3, 0.3, 0.05)}${num('contrast', 'Contrast', 0.5, 2, 0.1)}${num('saturation', 'Colour', 0, 3, 0.1)}${num('clarity', 'Clarity', -1, 1, 0.1)}${num('zoom', 'Zoom', 1, 4, 0.1)}${num('pan_x', 'Pan across', -1, 1, 0.1)}${num('pan_y', 'Pan down', -1, 1, 0.1)}${fades}</div>` +
       pick('rotate', 'Rotate', ['0', '90', '180', '270']) + `<div class="wrap">${check('mirror', 'Mirror')}${check('reverse', 'Reverse')}<button type="button" data-do="key">Add keyframe</button><button type="button" data-do="audio">Extract / restore sound</button><button type="button" data-do="match">Match cut with next</button>${current().compound ? '<button type="button" data-do="break">Break apart</button>' : ''}<button type="button" class="quiet" data-do="all">Use on all pieces</button></div>`;
     if (k === 't') return '<h2>Text</h2>' + `<label class="field"><span>Ready-made style</span><select data-title><option value="">choose...</option>${Object.keys(TITLES).map(v => `<option>${v}</option>`).join('')}</select></label>` + '<label class="field"><span>Words</span><textarea data-f="text" rows="2" maxlength="200"></textarea></label>' +
-      `<div class="grid4">${num('start', 'From (s)', 0, 600, 0.1)}${num('end', 'To (s)', 0, 605, 0.1)}${place}${num('size', 'Size', 20, 300, 5)}</div>` +
+      `<div class="grid4">${num('start', 'From (s)', 0, END, 0.1)}${num('end', 'To (s)', 0, END + 5, 0.1)}${place}${num('size', 'Size', 20, 300, 5)}</div>` +
       '<label class="field"><span>Colour</span><input type="color" data-f="color"></label>' + pick('style', 'Style', ['outline', 'box', 'plain']) + pick('anim', 'Animation', choices.animations);
-    if (k === 'a') return `<h2>Sound</h2><div class="grid4">${num('start', 'From (s)', 0, 600, 0.1)}${num('end', 'To (s)', 0, 605, 0.1)}${num('src_start', 'Skip first (s)', 0, 1e6, 0.5)}${num('volume', 'Volume', 0, 3, 0.1)}${fades}</div>`;
+    if (k === 'a') return `<h2>Sound</h2><div class="grid4">${num('start', 'From (s)', 0, END, 0.1)}${num('end', 'To (s)', 0, END + 5, 0.1)}${num('src_start', 'Skip first (s)', 0, 1e6, 0.5)}${num('volume', 'Volume', 0, 3, 0.1)}${fades}</div>`;
     const o = current();
-    return `<h2>Overlay</h2><div class="grid4">${num('start', 'From (s)', 0, 600, 0.1)}${num('end', 'To (s)', 0, 605, 0.1)}${place}${num('scale', 'Size (0-3)', 0.03, 3, 0.05)}${num('opacity', 'Opacity', 0.05, 1, 0.05)}${num('rotate', 'Rotate (°)', -360, 360, 5)}${fades}</div>` +
+    return `<h2>Overlay</h2><div class="grid4">${num('start', 'From (s)', 0, END, 0.1)}${num('end', 'To (s)', 0, END + 5, 0.1)}${place}${num('scale', 'Size (0-3)', 0.03, 3, 0.05)}${num('opacity', 'Opacity', 0.05, 1, 0.05)}${num('rotate', 'Rotate (°)', -360, 360, 5)}${fades}</div>` +
       `<div class="grid4">${num('brightness', 'Brightness', -0.5, 0.5, 0.05)}${num('contrast', 'Contrast', 0.5, 2, 0.1)}${num('saturation', 'Colour', 0, 3, 0.1)}${o.kind === 'video' ? num('clarity', 'Clarity', -1, 1, 0.1) : ''}</div>` +
       (o.kind === 'sticker' ? '<label class="field"><span>Colour</span><input type="color" data-f="color"></label>'
         : `<div class="wrap">${check('keyed', 'Green screen (make a colour see-through)')}</div><label class="field"><span>Colour to remove</span><input type="color" data-f="chroma"></label>${num('similarity', 'Strength', 0.01, 0.6, 0.01)}`) +
@@ -1134,7 +1167,7 @@
   }
   function addLayer(kind, source, extra = {}) {
     edit(() => {
-      line.overlays.push({ kind, source, start: round(now), end: round(now + 3), src_start: 0, x: 0.5, y: 0.35, scale: 0.4, opacity: 1, rotate: 0, mirror: false, chroma: '', similarity: 0.18, color: 'ffe14d', volume: 0, brightness: 0, contrast: 1, saturation: 1, clarity: 0, fade_in: 0, fade_out: 0, keyframes: [], track: dest('o'), ...extra });
+      line.overlays.push({ kind, source, start: round(now), end: round(now + 3), src_start: 0, x: 0.5, y: 0.35, scale: 0.4, opacity: 1, rotate: 0, mirror: false, chroma: '', similarity: 0.18, color: 'ffe14d', volume: 0, brightness: 0, contrast: 1, saturation: 1, clarity: 0, fade_in: 0, fade_out: 0, keyframes: [], track: dest('o', now, (extra.end !== undefined ? extra.end - now : 3)), ...extra });
       sel = { k: 'o', i: line.overlays.length - 1 };
     });
   }
@@ -1149,7 +1182,7 @@
   $('#eAddText').addEventListener('click', () => edit(() => { line.texts.push({ text: 'Your text', start: round(now), end: round(now + 3), x: 0.5, y: 0.2, size: 90, color: '#ffffff', style: 'outline', anim: 'pop', track: dest('t') }); sel = { k: 't', i: line.texts.length - 1 }; }));
   $('#eAddAudio').addEventListener('click', async () => {
     const p = await browse('audio'); if (!p) return;
-    edit(() => { line.audio.push({ path: p, start: round(now), end: 600, src_start: 0, volume: 1, fade_in: 0, fade_out: 0, track: dest('a') }); sel = { k: 'a', i: line.audio.length - 1 }; });
+    edit(() => { line.audio.push({ path: p, start: round(now), end: END, src_start: 0, volume: 1, fade_in: 0, fade_out: 0, track: dest('a', now, Math.max(1, total() - now)) }); sel = { k: 'a', i: line.audio.length - 1 }; });
   });
   $('#eAddVoice').addEventListener('click', () => {
     if (!choices.voices.length) return SF.toast('No speech voice was found on this PC.');
@@ -1290,74 +1323,92 @@
   //      "Lock panels" hides the grips. The layout is remembered in this browser (localStorage).
   // HOW TO IMPROVE: snap panels to a grid, or save layouts by name.
   (function panels() {
-    const KEY = 'sf.panels';
+    // WHY: every block can be moved, closed and shown in 3 sizes (small line / normal ~7 cm with scroll / big).
+    // HOW: state per panel lives in `saved` {x,y,w,h,vert,closed,size,label}; `size` is 'm' (min), 'n' (normal) or 'f' (full).
+    // Layouts (a snapshot of `saved`) are stored by name under 'sf.layouts'. The blueprint dialog edits one visually.
+    // HOW TO IMPROVE: snap boxes to a grid in the blueprint; drag panels in the real page by their name.
+    const KEY = 'sf.panels', LKEY = 'sf.layouts';
     const list = [['.eleft', 'Preview'], ['.eside', 'Settings'], ['#eLib', 'Library'], ['.etools', 'Edit tools'],
-                  ['#eTlBar', 'Timelines'], ['#eSeqBar', 'Sequences']];
-    let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { saved = {}; }
-    const store = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* storage may be blocked */ } };
-    const els = [];
+                  ['#eTlBar', 'Timelines'], ['#eSeqBar', 'Sequences'], ['.tlwrap', 'Timeline']];
+    const rd = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || d); } catch (e) { return JSON.parse(d); } };
+    const wr = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage may be blocked */ } };
+    let saved = rd(KEY, '{}'), layouts = rd(LKEY, '{}');
+    const store = () => wr(KEY, saved);
+    const els = [], SIZES = { m: 'Small (titles only)', n: 'Normal', f: 'Big' };
+    const label = n => (saved[n] && saved[n].label) || n;
     const apply = (el, name) => {
       const s = saved[name] || {};
       el.style.transform = s.x || s.y ? `translate(${s.x || 0}px, ${s.y || 0}px)` : '';
       el.classList.toggle('moved', !!(s.x || s.y));
-      if (s.w) { el.style.width = s.w + 'px'; } else { el.style.width = ''; }
-      if (s.h) { el.style.height = s.h + 'px'; } else { el.style.height = ''; }
+      el.style.width = s.w ? s.w + 'px' : ''; el.style.height = s.h ? s.h + 'px' : '';
       el.classList.toggle('sized', !!(s.w || s.h));
       el.classList.toggle('vert', !!s.vert);
+      el.dataset.psize = s.size || 'n';
+      const nm = el.querySelector('.pname'); if (nm) nm.textContent = label(name);
       el.style.resize = $('#ePanelLock').checked ? 'none' : (s.w || s.h ? 'both' : '');
       el.hidden = !!s.closed;
     };
-    const fillClosed = () => {
-      $('#ePanelShow').innerHTML = '<option value="">Closed panels...</option>' +
-        list.filter(([, n]) => (saved[n] || {}).closed).map(([, n]) => `<option>${esc(n)}</option>`).join('');
+    const applyAll = () => { els.forEach(([el, n]) => apply(el, n)); fillShow(); };
+    const fillShow = () => {
+      const closed = list.filter(([, n]) => (saved[n] || {}).closed);
+      $('#ePanelShow').innerHTML = '<option value="">Panels...</option><option value="d:default">Default layout</option>' +
+        closed.map(([, n]) => `<option value="p:${esc(n)}">Show: ${esc(label(n))}</option>`).join('') +
+        Object.keys(layouts).map(n => `<option value="l:${esc(n)}">Layout: ${esc(n)}</option>`).join('') +
+        '<option value="c:new">Create manually...</option>';
     };
     list.forEach(([sel, name]) => {
       const el = document.querySelector('#view-editor ' + sel); if (!el) return;
       el.classList.add('dpanel'); els.push([el, name]);
       const grip = document.createElement('div'); grip.className = 'pgrip';
-      grip.innerHTML = `<span class="drag" title="Drag to move ${name}" aria-label="Move ${name}">\u2630</span>` +
-        `<button type="button" class="quiet ori" title="Lay ${name} flat or stand it up" aria-label="Turn ${name} horizontal or vertical">\u21C5</button>` +
-        `<button type="button" class="quiet sz" title="Make ${name} resizable" aria-label="Resize ${name}">\u2922</button>` +
-        `<button type="button" class="quiet cl" title="Close ${name}" aria-label="Close ${name}">\u2715</button>`;
+      grip.innerHTML = `<span class="drag" title="Drag to move ${name}" aria-label="Move ${name}">☰</span><span class="pname" title="${name}">${name}</span>` +
+        `<button type="button" class="quiet psz" title="Size: normal (click: big, then small)" aria-label="Change size of ${name}">▣</button>` +
+        `<button type="button" class="quiet ori" title="Lay ${name} flat or stand it up" aria-label="Turn ${name} horizontal or vertical">⇅</button>` +
+        `<button type="button" class="quiet sz" title="Make ${name} resizable by its corner" aria-label="Resize ${name}">⤢</button>` +
+        `<button type="button" class="quiet cl" title="Close ${name}" aria-label="Close ${name}">✕</button>`;
       el.prepend(grip);
-      let start = null;
-      grip.querySelector('.drag').addEventListener('pointerdown', e => {
+      let start = null; const dr = grip.querySelector('.drag');
+      dr.addEventListener('pointerdown', e => {
         if ($('#ePanelLock').checked) return;
         const s = saved[name] || {}; start = { px: e.clientX, py: e.clientY, x: s.x || 0, y: s.y || 0 };
         e.target.setPointerCapture(e.pointerId); e.preventDefault();
       });
-      grip.querySelector('.drag').addEventListener('pointermove', e => {
+      dr.addEventListener('pointermove', e => {
         if (!start) return;
         saved[name] = Object.assign(saved[name] || {}, { x: Math.round(start.x + e.clientX - start.px), y: Math.round(start.y + e.clientY - start.py) });
         apply(el, name);
       });
       const stop = () => { if (start) { start = null; store(); } };
-      grip.querySelector('.drag').addEventListener('pointerup', stop);
-      grip.querySelector('.drag').addEventListener('pointercancel', stop);
-      grip.querySelector('.sz').addEventListener('click', () => {      // turn on the corner resize handle
+      dr.addEventListener('pointerup', stop); dr.addEventListener('pointercancel', stop);
+      grip.querySelector('.psz').addEventListener('click', () => {      // normal -> big -> small -> normal
+        const s = saved[name] = Object.assign(saved[name] || {}, {}); const cur = s.size || 'n';
+        s.size = cur === 'n' ? 'f' : cur === 'f' ? 'm' : 'n'; s.w = 0; s.h = 0; store(); apply(el, name);
+        grip.querySelector('.psz').title = 'Size now: ' + SIZES[s.size] + ' (click for the next size)';
+        SF.toast(label(name) + ': ' + SIZES[s.size]);
+      });
+      grip.querySelector('.sz').addEventListener('click', () => {
         if ($('#ePanelLock').checked) return;
         const r = el.getBoundingClientRect();
-        saved[name] = Object.assign(saved[name] || {}, { w: Math.round(r.width), h: Math.round(r.height) });
+        saved[name] = Object.assign(saved[name] || {}, { w: Math.round(r.width), h: Math.round(r.height), size: 'n' });
         store(); apply(el, name); el.style.resize = 'both';
       });
-      new ResizeObserver(() => {                                        // remember a size the user dragged
+      new ResizeObserver(() => {
         const s = saved[name]; if (!s || !(s.w || s.h) || $('#ePanelLock').checked) return;
         const r = el.getBoundingClientRect();
         if (r.width > 20 && (Math.abs(r.width - s.w) > 2 || Math.abs(r.height - s.h) > 2)) { s.w = Math.round(r.width); s.h = Math.round(r.height); store(); }
       }).observe(el);
-      grip.querySelector('.ori').addEventListener('click', () => {      // horizontal <-> vertical
+      grip.querySelector('.ori').addEventListener('click', () => {
         if ($('#ePanelLock').checked) return;
         const s = saved[name] = Object.assign(saved[name] || {}, {}); s.vert = !s.vert; store(); apply(el, name);
-        SF.toast(name + (s.vert ? ' now stands up (vertical).' : ' now lies flat (horizontal).'));
+        SF.toast(label(name) + (s.vert ? ' now stands up (vertical).' : ' now lies flat (horizontal).'));
       });
       grip.querySelector('.cl').addEventListener('click', () => {
         if ($('#ePanelLock').checked) return;
-        saved[name] = Object.assign(saved[name] || {}, { closed: true }); store(); apply(el, name); fillClosed();
-        SF.toast(name + ' is closed. Use "Closed panels..." at the top to bring it back.');
+        saved[name] = Object.assign(saved[name] || {}, { closed: true }); store(); apply(el, name); fillShow();
+        SF.toast(label(name) + ' is closed. Pick it in the "Panels..." list to bring it back.');
       });
       apply(el, name);
     });
-    fillClosed();
+    fillShow();
     const lock = () => { document.body.classList.toggle('panels-locked', $('#ePanelLock').checked); els.forEach(([el, n]) => apply(el, n)); };
     try { $('#ePanelLock').checked = localStorage.getItem('sf.panels.lock') === '1'; } catch (e) { /* ignore */ }
     $('#ePanelLock').addEventListener('change', () => { try { localStorage.setItem('sf.panels.lock', $('#ePanelLock').checked ? '1' : '0'); } catch (e) { /* ignore */ } lock(); });
@@ -1366,11 +1417,47 @@
     let bv = 'subtle'; try { bv = localStorage.getItem('sf.borders') || 'subtle'; } catch (e) { /* ignore */ }
     $('#ePanelBorder').value = bv; borders(bv);
     $('#ePanelBorder').addEventListener('change', e => { borders(e.target.value); try { localStorage.setItem('sf.borders', e.target.value); } catch (er) { /* ignore */ } });
-    $('#ePanelShow').addEventListener('change', e => {
-      const n = e.target.value; if (!n) return;
-      saved[n] = Object.assign(saved[n] || {}, { closed: false }); store(); els.forEach(([el, nm]) => apply(el, nm)); fillClosed();
+
+    // ---- blueprint dialog: small boxes you drag; names can be changed; "Save" adds it to the list ----
+    const dlg = $('#eLayoutDlg'), board = $('#eLayoutBoard'); let draft = {};
+    function drawBoard() {
+      board.innerHTML = list.map(([, n]) => { const d = draft[n] || {};
+        return `<div class="lbox" data-n="${esc(n)}" tabindex="0" style="left:${(d.x || 0) / 4 + 8}px;top:${(d.y || 0) / 4 + 8}px;opacity:${d.closed ? 0.4 : 1}">` +
+          `<b>${esc(d.label || n)}</b><small>${esc(SIZES[d.size || 'n'])}</small></div>`; }).join('');
+    }
+    function openBlueprint() {
+      draft = JSON.parse(JSON.stringify(saved)); $('#eLayoutName').value = ''; drawBoard();
+      $('#eLayoutRows').innerHTML = list.map(([, n]) => `<label>${esc(n)} <input data-rn="${esc(n)}" value="${esc((draft[n] || {}).label || n)}" maxlength="24"></label>` +
+        `<label class="chk"><input type="checkbox" data-shown="${esc(n)}" ${(draft[n] || {}).closed ? '' : 'checked'}> shown</label>`).join('');
+      dlg.showModal();
+    }
+    let drag = null;
+    board.addEventListener('pointerdown', e => { const b = e.target.closest('.lbox'); if (!b) return;
+      const d = draft[b.dataset.n] = draft[b.dataset.n] || {}; drag = { b, px: e.clientX, py: e.clientY, x: d.x || 0, y: d.y || 0 }; b.setPointerCapture(e.pointerId); });
+    board.addEventListener('pointermove', e => { if (!drag) return; const d = draft[drag.b.dataset.n];
+      d.x = Math.round(drag.x + (e.clientX - drag.px) * 4); d.y = Math.round(drag.y + (e.clientY - drag.py) * 4);
+      drag.b.style.left = d.x / 4 + 8 + 'px'; drag.b.style.top = d.y / 4 + 8 + 'px'; });
+    board.addEventListener('pointerup', () => { drag = null; });
+    $('#eLayoutRows').addEventListener('input', e => { const n = e.target.dataset.rn; if (n) { (draft[n] = draft[n] || {}).label = e.target.value.trim().slice(0, 24); drawBoard(); } });
+    $('#eLayoutRows').addEventListener('change', e => { const n = e.target.dataset.shown; if (n) { (draft[n] = draft[n] || {}).closed = !e.target.checked; drawBoard(); } });
+    $('#eLayoutSave').addEventListener('click', () => {
+      const nm = $('#eLayoutName').value.trim().slice(0, 30); if (!nm) { SF.toast('Give the layout a name first.'); return; }
+      layouts[nm] = JSON.parse(JSON.stringify(draft)); wr(LKEY, layouts); saved = JSON.parse(JSON.stringify(draft)); store();
+      dlg.close(); applyAll(); SF.toast('Layout "' + nm + '" saved and shown. Pick it again any time in "Panels...".');
     });
-    $('#ePanelReset').addEventListener('click', () => { saved = {}; store(); els.forEach(([el, n]) => apply(el, n)); fillClosed(); SF.toast('Panels are back in their first places.'); });
+    $('#eLayoutCancel').addEventListener('click', () => dlg.close());
+    $('#eLayoutDel').addEventListener('click', () => { const nm = $('#eLayoutName').value.trim(); if (layouts[nm]) { delete layouts[nm]; wr(LKEY, layouts); fillShow(); SF.toast('Layout deleted.'); } else SF.toast('Type the name of a saved layout to delete it.'); });
+
+    $('#ePanelShow').addEventListener('change', e => {
+      const v = e.target.value; e.target.value = ''; if (!v) return;
+      const [k, n] = [v[0], v.slice(2)];
+      if (k === 'd') { saved = {}; store(); applyAll(); SF.toast('Default layout restored.'); }
+      else if (k === 'p') { saved[n] = Object.assign(saved[n] || {}, { closed: false }); store(); applyAll(); }
+      else if (k === 'l') { saved = JSON.parse(JSON.stringify(layouts[n] || {})); store(); applyAll(); SF.toast('Layout "' + n + '" applied.'); }
+      else if (k === 'c') openBlueprint();
+      fillShow();
+    });
+    SF.panelState = () => saved;
   })();
 
   function rangeNow() {
@@ -1459,8 +1546,340 @@
     const out = { ...EMPTY(), ...draft };
     out.segments = (out.segments || []).map(s => ({ ...SEG, keyframes: [], ...s }));
     for (const k of ['overlays', 'texts', 'audio', 'outputs']) out[k] = out[k] || [];
+    out.audio.forEach(a => { if (a.end === 600) a.end = END; });     // old drafts used 600 for 'until the video ends'
     return out;
   }
+  // =====================================================================================================
+  // v0.20 additions: Flip, Enhance, Remove background, Voiceover, Linkage, Track magnet, paste into a row,
+  // rubber-band selection (mouse and long press on touch), right-click menu, row reordering, zoom slider,
+  // handles on the picture to resize and rotate.
+  // WHY: you asked for a CapCut-like timeline where every row can be arranged freely and every clip can be
+  //      flipped, cleaned, enhanced and edited directly on the picture.
+  // HOW: each feature is a small function below. They only change the timeline data through edit(), so Undo
+  //      and the automatic saving keep working. The export code (editor.py / editor_layers.py) reads the same
+  //      fields: reverse, mirror, rotate, stabilize, enhance, denoise, voice, remove_bg.
+  // HOW TO IMPROVE: show the cut-out background live in the preview; add a "stabilise strength" slider.
+  // =====================================================================================================
+  const flag = k => { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } };
+  const setFlag = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { /* ignore */ } };
+  let linkage = flag('sf.link'), magnet = flag('sf.magnet');
+  function paintToggles() {
+    $('#eLink').setAttribute('aria-pressed', String(linkage)); $('#eMagnet').setAttribute('aria-pressed', String(magnet));
+    $('#eLink').classList.toggle('on', linkage); $('#eMagnet').classList.toggle('on', magnet);
+  }
+  const toggleLink = () => { linkage = !linkage; setFlag('sf.link', linkage); paintToggles(); SF.toast(linkage ? 'Linkage ON: clips dropped, pasted or extracted onto a row start at 0:00.' : 'Linkage OFF: clips stay exactly where you put them.'); };
+  const toggleMagnet = () => { magnet = !magnet; setFlag('sf.magnet', magnet); paintToggles(); SF.toast(magnet ? 'Track magnet ON: clips snap strongly, and deleting a clip closes the gap on its row.' : 'Track magnet OFF.'); };
+  $('#eLink').addEventListener('click', toggleLink); $('#eMagnet').addEventListener('click', toggleMagnet); paintToggles();
+
+  // ---- what the clip tools apply to: the chosen clips, or (Enhance only) everything when nothing is chosen ----
+  const targets = () => chosen().filter(x => !(x.item.disabled));
+  const needClips = () => { SF.toast('Click a clip on the timeline first (Ctrl+A selects everything).'); return false; };
+  const allOn = (list, f) => list.length && list.every(x => !!x.item[f]);
+
+  // ---- Flip menu: reverse / mirror / rotate ----
+  function flipMenu() {
+    const list = targets(); if (!list.length) return needClips();
+    const can = { reverse: list.filter(x => x.k === 'v' ? !x.item.freeze : x.k === 'a' || (x.k === 'o' && x.item.kind === 'video')), mirror: list.filter(x => x.k !== 'a') };
+    const rot = list.filter(x => x.k !== 'a');
+    const m = popup($('#eFlip'),
+      `<label class="tm-row"><input type="checkbox" data-f="reverse" ${allOn(can.reverse, 'reverse') ? 'checked' : ''} ${can.reverse.length ? '' : 'disabled'}> ${ic('repeat')} Reverse (play backwards)</label>` +
+      `<label class="tm-row"><input type="checkbox" data-f="mirror" ${allOn(can.mirror, 'mirror') ? 'checked' : ''} ${can.mirror.length ? '' : 'disabled'}> ${ic('flip-horizontal-2')} Mirror (left to right)</label>` +
+      `<div class="tm-row">${ic('rotate-cw')} Rotate <button type="button" data-rot="-90" title="Rotate 90 degrees left">-90</button><button type="button" data-rot="90" title="Rotate 90 degrees right">+90</button>` +
+      `<input type="number" data-angle min="-360" max="360" step="1" value="${rot.length ? Math.round(rot[0].item.rotate || 0) : 0}" aria-label="Exact angle in degrees" ${rot.length ? '' : 'disabled'}><button type="button" data-rot="0">Reset</button></div>` +
+      `<p class="hint" style="margin:4px 8px">Pieces of the main video turn in steps of 90 degrees. Pictures, texts and overlay videos turn to any angle.</p>`);
+    m.addEventListener('change', e => {
+      const f = e.target.dataset.f; if (!f) return;
+      const to = e.target.checked, group = can[f];
+      if (f === 'reverse' && to) {                      // very long pieces need too much memory to reverse
+        const long = group.find(x => x.k === 'v' && x.item.end - x.item.start > 120);
+        if (long) { e.target.checked = false; return SF.toast('Reverse works on pieces up to 2 minutes. Cut the piece shorter first.'); }
+      }
+      edit(() => group.forEach(x => { if (!lockedItem(x.k, x.item)) x.item[f] = to; }));
+      SF.toast((f === 'reverse' ? 'Reverse' : 'Mirror') + (to ? ' on.' : ' off.'));
+    });
+    const turn = deg => {
+      edit(() => rot.forEach(x => {
+        if (lockedItem(x.k, x.item)) return;
+        const cur = x.item.rotate || 0, next = deg === 0 ? 0 : cur + deg;
+        x.item.rotate = x.k === 'v' ? (((Math.round(next / 90) * 90) % 360) + 360) % 360 : Math.max(-360, Math.min(360, next > 360 ? next - 720 : next < -360 ? next + 720 : next));
+      }));
+      const a = m.querySelector('[data-angle]'); if (a && rot[0]) a.value = Math.round(rot[0].item.rotate || 0);
+    };
+    m.addEventListener('click', e => { const b = e.target.closest('[data-rot]'); if (b) turn(+b.dataset.rot); });
+    m.addEventListener('change', e => { if (e.target.dataset.angle === undefined) return; const v = +e.target.value; edit(() => rot.forEach(x => { if (!lockedItem(x.k, x.item)) x.item.rotate = x.k === 'v' ? ((Math.round(v / 90) * 90 % 360) + 360) % 360 : Math.max(-360, Math.min(360, v)); })); });
+  }
+  $('#eFlip').addEventListener('click', e => { if (tmenu && tmenu.dataset.for === 'flip') return closeMenu(); flipMenu(); if (tmenu) tmenu.dataset.for = 'flip'; });
+
+  // ---- Enhance menu (opens on hover or click): tick what you want ----
+  const ENH = [['stabilize', 'Stabilise shaky video', 'steady', ['v', 'o']], ['enhance', 'Enhance picture quality', 'sparkles', ['v', 'o']],
+    ['voice', 'Enhance voice', 'mic', ['v', 'o', 'a']], ['denoise', 'Reduce noise (fans, hiss, hum)', 'volume-2', ['v', 'o', 'a']]];
+  function enhanceMenu() {
+    let list = targets(), everything = false;
+    if (!list.length) { list = everyItem().filter(x => !x.item.disabled); everything = true; }
+    if (!list.length) return SF.toast('Add a video first.');
+    const hit = (kinds, x) => kinds.includes(x.k) && (x.k !== 'o' || x.item.kind === 'video');
+    const rows = ENH.map(([f, label, , kinds]) => { const g = list.filter(x => hit(kinds, x)); return { f, label, g }; });
+    const m = popup($('#eEnhance'), `<div class="tm-head">${everything ? 'Applies to everything on the timeline' : 'Applies to the selected clip(s)'}</div>` +
+      rows.map(r => `<label class="tm-row"><input type="checkbox" data-e="${r.f}" ${allOn(r.g, r.f) ? 'checked' : ''} ${r.g.length ? '' : 'disabled'}> ${esc(r.label)}</label>`).join(''));
+    m.dataset.for = 'enhance';
+    m.addEventListener('change', e => {
+      const f = e.target.dataset.e; if (!f) return;
+      const r = rows.find(x => x.f === f), on = e.target.checked;
+      edit(() => r.g.forEach(x => { if (!lockedItem(x.k, x.item)) x.item[f] = on; }));
+      SF.toast(r.label + (on ? ' is on (shown in the exported video; Draft preview shows it too).' : ' is off.'));
+    });
+  }
+  let enhTimer = 0;
+  $('#eEnhance').addEventListener('click', () => { if (tmenu && tmenu.dataset.for === 'enhance') closeMenu(); else enhanceMenu(); });
+  $('#eEnhance').addEventListener('pointerenter', () => { clearTimeout(enhTimer); enhTimer = setTimeout(() => { if (!tmenu) enhanceMenu(); }, 250); });
+  $('#eEnhance').addEventListener('pointerleave', () => clearTimeout(enhTimer));
+  addEventListener('pointermove', e => {               // the hover menu closes when the mouse is away from both the button and the menu
+    if (!tmenu || tmenu.dataset.for !== 'enhance' || e.pointerType === 'touch') return;
+    const b = $('#eEnhance').getBoundingClientRect(), m = tmenu.getBoundingClientRect(), pad = 40;
+    const near = (r) => e.clientX > r.left - pad && e.clientX < r.right + pad && e.clientY > r.top - pad && e.clientY < r.bottom + pad;
+    if (!near(b) && !near(m)) closeMenu();
+  });
+
+  // ---- Remove background ----
+  function removeBackground() {
+    const list = targets(); if (!list.length) return needClips();
+    const ok = list.filter(x => (x.k === 'o' && x.item.kind !== 'sticker') || x.k === 'v');
+    if (!ok.length) return SF.toast(list.every(x => x.k === 't') ? 'Text has no background. Pick a video or a picture.' : 'Pick a video or a picture.');
+    const on = !ok.every(x => x.k === 'v' ? x.item.bg === 'black' : x.item.remove_bg);
+    edit(() => ok.forEach(x => { if (lockedItem(x.k, x.item)) return; if (x.k === 'v') x.item.bg = on ? 'black' : ''; else x.item.remove_bg = on; }));
+    SF.toast(on ? 'Background removal is on. The cut-out shows in the exported video and in Draft preview (it takes a little longer to make). People, animals, products and logos are kept.' : 'Background removal is off.');
+  }
+  $('#eRmBg').addEventListener('click', removeBackground);
+
+  // ---- Voiceover: record the microphone while the video plays, then put it on its own row ----
+  let rec = null;
+  async function voiceover() {
+    if (rec) { rec.stop(); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) return SF.toast('This window cannot use the microphone. Use the desktop app, or check Windows Settings > Privacy > Microphone.');
+    if (!line.segments.length) return SF.toast('Add a video first, then record your voice over it.');
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) { return SF.toast(e.name === 'NotFoundError' ? 'No microphone was found.' : 'The microphone is blocked. Allow it when asked, and check Windows Settings > Privacy > Microphone.'); }
+    const chunks = [], from = now, r = new MediaRecorder(stream);
+    rec = r; $('#eRecord').setAttribute('aria-pressed', 'true'); $('#eRecord').classList.add('rec');
+    r.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    r.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop()); rec = null; play(false);
+      $('#eRecord').setAttribute('aria-pressed', 'false'); $('#eRecord').classList.remove('rec');
+      if (!chunks.length) return SF.toast('Nothing was recorded.');
+      SF.toast('Saving your voice...');
+      try {
+        const res = await fetch('/api/voiceover', { method: 'POST', headers: { 'X-Token': SF.token }, body: new Blob(chunks) });
+        const got = await res.json(); if (!res.ok) throw new Error(got.error || res.statusText);
+        edit(() => {
+          const T = newTrack('a'); T.name = 'Voice ' + (line.tracks.filter(t => /^Voice/.test(t.name)).length + 1);
+          line.audio.push({ path: got.path, start: round(from), end: round(from + got.duration), src_start: 0, volume: 1, fade_in: 0, fade_out: 0, voice: false, track: T.id });
+          sel = { k: 'a', i: line.audio.length - 1 }; extra.clear(); activeTrack = T.id;
+        });
+        SF.toast('Voiceover added on its own row. Drag it, cut it, change its speed or volume like any other sound.');
+      } catch (e) { SF.toast('Could not save the recording: ' + e.message); }
+    };
+    r.start(); seek(from); play(true);
+    SF.toast('Recording... speak now. The video plays along. Press the microphone again (or Alt+R) to stop.');
+  }
+  $('#eRecord').addEventListener('click', voiceover);
+
+  // ---- magnet / linkage hooks ----
+  // After deleting clips from a row, later clips on that row move left to close the gap (Track magnet).
+  function closeGaps(gone) {
+    const rows = new Map();
+    gone.forEach(g => { if (g.k !== 'v') rows.set(g.item.track, (rows.get(g.item.track) || []).concat([[g.item.start, g.item.end - g.item.start]])); });
+    rows.forEach((spans, id) => {
+      spans.sort((a, b) => b[0] - a[0]);               // from the right, so earlier cuts do not shift later ones
+      spans.forEach(([at, len]) => ['t', 'o', 'a'].forEach(k => line[LIST[k]].forEach(x => { if (x.track === id && x.start >= at + 0.001) { x.start = round(x.start - len); x.end = round(x.end - len); } })));
+    });
+  }
+
+  // ---- paste into a chosen row, at a chosen time ----
+  function pasteAt(trackId, at) {
+    if (!clipboard) return SF.toast('Nothing is copied yet. Click a clip, press Ctrl+C, then choose a row and press Ctrl+V.');
+    const T = trk(trackId);
+    if (!T) return paste();
+    if (T.locked) return SF.toast('This row is locked. Click its lock to unlock it.');
+    const first = Math.min(...clipboard.filter(c => c.k !== 'v').map(c => JSON.parse(c.item).start), Infinity);
+    let made = [];
+    edit(() => {
+      let cursor = linkage ? 0 : round(Math.max(0, at));
+      const items = clipboard.map(c => ({ k: c.k, item: JSON.parse(c.item) }));
+      for (const { k, item } of items) {
+        if (k === 'v') {
+          if (T.id === 'main') {
+            const place = layout().filter(o => o.at + o.len / 2 < at).length; line.segments.splice(place, 0, item); made.push({ k: 'v', item });
+          } else {
+            const len = round((item.end - item.start) / (item.speed || 1)), ov = overlayFrom(item, cursor, len, T.id, true);
+            line.overlays.push(ov); made.push({ k: 'o', item: ov }); cursor = round(cursor + len); fitOverlay(ov);
+          }
+        } else {
+          const len = item.end - item.start, base = Number.isFinite(first) ? first : item.start;
+          item.start = round(Math.max(0, (linkage ? 0 : at) + item.start - base)); item.end = round(item.start + len);
+          if (T.id !== 'main') item.track = T.id;
+          line[LIST[k]].push(item); made.push({ k, item });
+        }
+      }
+      extra = new Set(made.map(x => x.item)); const f = made[0]; sel = { k: f.k, i: line[LIST[f.k]].indexOf(f.item) };
+      if (T.id !== 'main') activeTrack = T.id;
+    });
+    SF.toast('Pasted on ' + T.name + '.');
+  }
+  // Ctrl+V: into the chosen row (click its name on the left); the main row keeps the old behaviour.
+  const pasteSmart = () => { const T = trk(activeTrack); if (T && T.id !== 'main' && !T.locked && clipboard) pasteAt(T.id, now); else paste(); };
+
+  // ---- the rubber band, and long press on a touch screen ----
+  let touchMulti = false, band = null, bandOn = false;
+  tracks.addEventListener('touchmove', e => { if (bandOn) e.preventDefault(); }, { passive: false });
+  function emptyDown(e) {
+    const ruler = e.target.closest('.ruler');
+    const go = ev => { showingResult = false; seek(snapTo(timeAt(ev))); };
+    if (ruler) {
+      go(e); const up = () => { removeEventListener('pointermove', go); removeEventListener('pointerup', up); };
+      addEventListener('pointermove', go); addEventListener('pointerup', up); return;
+    }
+    const x0 = e.clientX, y0 = e.clientY, touch = e.pointerType === 'touch', additive = e.ctrlKey || e.metaKey || e.shiftKey;
+    let started = !touch, timer = 0, moved = false, hits = [];
+    const base = additive ? chosen() : [];
+    if (touch) timer = setTimeout(() => { started = true; bandOn = true; if (navigator.vibrate) navigator.vibrate(15); }, 380);
+    const rects = () => [...tracks.querySelectorAll('.item')].map(el => ({ el, r: el.getBoundingClientRect() }));
+    const move = ev => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      if (!started) { clearTimeout(timer); done(); return; }          // touch moved before the long press: let it scroll
+      moved = true; bandOn = true;
+      if (!band) { band = document.createElement('div'); band.className = 'marquee'; document.body.appendChild(band); }
+      const l = Math.min(x0, ev.clientX), t = Math.min(y0, ev.clientY), w = Math.abs(ev.clientX - x0), h = Math.abs(ev.clientY - y0);
+      Object.assign(band.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
+      hits = rects().filter(({ r }) => r.right > l && r.left < l + w && r.bottom > t && r.top < t + h).map(({ el }) => ({ el, k: el.dataset.k, i: +el.dataset.i, item: line[LIST[el.dataset.k]][+el.dataset.i] }));
+      rects().forEach(({ el }) => el.classList.toggle('sel', hits.some(h2 => h2.el === el) || base.some(b => b.item === line[LIST[el.dataset.k]][+el.dataset.i])));
+    };
+    const done = () => { clearTimeout(timer); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', done); if (band) { band.remove(); band = null; } bandOn = false; };
+    const up = ev => {
+      done();
+      if (!moved) { go(ev); if (!additive) { sel = null; extra.clear(); touchMulti = false; draw(); } return; }
+      const all = [...base, ...hits.filter(h2 => !base.some(b => b.item === h2.item))];
+      choose(all.map(x => ({ k: x.k, i: line[LIST[x.k]].indexOf(x.item), item: x.item })));
+      SF.toast(all.length ? all.length + ' selected. Drag any of them to move them together, or press Delete.' : 'Nothing inside the box.');
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', done);
+  }
+  // A long press on a clip (touch) starts "select several": every further tap adds or removes a clip.
+  tracks.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch') return;
+    const el = e.target.closest('.item'); if (!el) return;
+    const k = el.dataset.k, i = +el.dataset.i, x0 = e.clientX, y0 = e.clientY;
+    if (touchMulti) { e.stopImmediatePropagation(); e.preventDefault(); const item = line[LIST[k]][i], list = chosen(); const has = list.some(x => x.item === item); choose((has ? list.filter(x => x.item !== item) : list.concat([{ k, i, item }])).map(x => ({ k: x.k, i: line[LIST[x.k]].indexOf(x.item), item: x.item }))); return; }
+    const t = setTimeout(() => { touchMulti = true; if (navigator.vibrate) navigator.vibrate(20); const item = line[LIST[k]][i]; choose([{ k, i, item }]); SF.toast('Select several: tap more clips. Tap an empty place when you are done.'); }, 450);
+    const cancel = ev => { if (ev && ev.type === 'pointermove' && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return; clearTimeout(t); removeEventListener('pointermove', cancel); removeEventListener('pointerup', cancel); removeEventListener('pointercancel', cancel); };
+    addEventListener('pointermove', cancel); addEventListener('pointerup', cancel); addEventListener('pointercancel', cancel);
+  }, true);
+
+  // ---- right-click menu on the timeline: paste here, copy, cut, duplicate, delete, select row ----
+  const fakeAnchor = e => ({ getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY - 4, width: 0, height: 0 }) });
+  function contextAt(e, rowId, t) {
+    const el = e.target.closest && e.target.closest('.item'), R = trk(rowId);
+    if (el) { const item = line[LIST[el.dataset.k]][+el.dataset.i]; if (!chosen().some(x => x.item === item)) { sel = { k: el.dataset.k, i: +el.dataset.i }; extra.clear(); withGroup(item); draw(); } }
+    if (R) activeTrack = R.id;
+    const has = chosen().length > 0;
+    const m = popup(fakeAnchor(e),
+      (has ? `<button type="button" role="menuitem" data-c="copy">${ic('copy')} Copy</button><button type="button" role="menuitem" data-c="cut">${ic('scissors')} Cut</button><button type="button" role="menuitem" data-c="dup">${ic('copy')} Duplicate</button><button type="button" role="menuitem" data-c="del">${ic('trash-2')} Delete</button><button type="button" role="menuitem" data-c="split">${ic('scissors')} Split at the red line</button><div class="tm-sep"></div>` : '') +
+      `<button type="button" role="menuitem" data-c="paste" ${clipboard && R && !R.locked ? '' : 'disabled'}>${ic('clipboard-paste')} Paste here${R ? ' (' + esc(R.name) + ')' : ''}</button>` +
+      (R ? `<button type="button" role="menuitem" data-c="row">${ic('list')} Select everything on this row</button><button type="button" role="menuitem" data-c="addv">${ic('plus')} New video row above</button>` : ''));
+    m.addEventListener('click', ev => {
+      const c = ev.target.closest('[data-c]'); if (!c) return; closeMenu();
+      ({ copy: () => { copy(); SF.toast('Copied. Click a row and press Ctrl+V, or right-click a row and choose Paste here.'); }, cut: () => { copy(); remove(); }, dup: () => $('#eCopy').click(), del: remove, split: split,
+        paste: () => pasteAt(rowId, t), row: () => choose(everyItem().filter(x => x.k === 'v' ? rowId === 'main' : x.item.track === rowId)), addv: () => { activeTrack = rowId; addTrack('v'); } })[c.dataset.c]();
+    });
+  }
+  tracks.addEventListener('contextmenu', e => {
+    const row = e.target.closest('.track'); if (!row) return;
+    e.preventDefault(); contextAt(e, row.dataset.tr, snapTo(timeAt(e)));
+  });
+  heads.addEventListener('contextmenu', e => { const h = e.target.closest('.thead'); if (!h) return; e.preventDefault(); contextAt(e, h.dataset.tr, now); });
+
+  // ---- drag a row's grip up or down to change the order ----
+  heads.addEventListener('pointerdown', e => {
+    const grip = e.target.closest('.hgrip'); if (!grip) return;
+    e.preventDefault();
+    const head = grip.closest('.thead'), T = trk(head.dataset.tr), all = [...heads.querySelectorAll('.thead')], from = all.indexOf(head);
+    const mark = document.createElement('div'); mark.className = 'hdrop'; heads.appendChild(mark);
+    let to = from; head.classList.add('dragging');
+    const move = ev => {
+      const others = all.filter(h => h !== head), mids = others.map(h => { const r = h.getBoundingClientRect(); return r.top + r.height / 2; });
+      to = mids.filter(m => m < ev.clientY).length;
+      const ref = others[to] || null, hr = heads.getBoundingClientRect(), top = ref ? ref.getBoundingClientRect().top : others[others.length - 1].getBoundingClientRect().bottom;
+      mark.style.top = (top - hr.top + heads.scrollTop - 1) + 'px';
+    };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); mark.remove(); head.classList.remove('dragging');
+      if (to !== from && T) edit(() => { line.tracks.splice(from, 1); line.tracks.splice(to, 0, T); });
+    };
+    move(e); addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
+
+  // ---- zoom slider (log scale) ----
+  const PPS_MIN = 0.02, PPS_MAX = 400, toSlider = v => Math.round(1000 * Math.log(v / PPS_MIN) / Math.log(PPS_MAX / PPS_MIN)), fromSlider = s => PPS_MIN * Math.pow(PPS_MAX / PPS_MIN, s / 1000);
+  const paintZoom = () => { const z = $('#eZoomSlider'); if (z && document.activeElement !== z) z.value = toSlider(pps); };
+  $('#eZoomSlider').addEventListener('input', e => { pps = fromSlider(+e.target.value); draw(); });
+
+  // ---- handles on the picture: drag a corner to resize, the round knob to rotate ----
+  const handlesHost = document.createElement('div'); handlesHost.id = 'eHandles'; layers.parentNode.insertBefore(handlesHost, layers.nextSibling);
+  function drawHandles() {
+    handlesHost.innerHTML = '';
+    if (!sel || !['o', 't'].includes(sel.k) || showingResult) return;
+    const el = layers.querySelector(`[data-k="${sel.k}"][data-i="${sel.i}"]`), item = current();
+    if (!el || !item || lockedItem(sel.k, item)) return;
+    const box = layers.getBoundingClientRect(), cx = item.x * box.width, cy = item.y * box.height, w = el.offsetWidth, h = el.offsetHeight;
+    const th = ((item.rotate || 0) * Math.PI) / 180, rot = (px, py) => [cx + px * Math.cos(th) - py * Math.sin(th), cy + px * Math.sin(th) + py * Math.cos(th)];
+    const frame = document.createElement('div'); frame.className = 'sframe';
+    Object.assign(frame.style, { left: cx + 'px', top: cy + 'px', width: w + 'px', height: h + 'px', transform: `translate(-50%,-50%) rotate(${item.rotate || 0}deg)` });
+    handlesHost.appendChild(frame);
+    const dot = (px, py, cls, tip) => { const [x, y] = rot(px, py), d = document.createElement('div'); d.className = 'hdl ' + cls; d.title = tip; d.style.left = x + 'px'; d.style.top = y + 'px'; handlesHost.appendChild(d); return d; };
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => dot(sx * w / 2, sy * h / 2, 'rs', 'Drag to make it bigger or smaller'));
+    const knob = dot(0, -h / 2 - 26, 'rt', 'Drag to turn it (Shift = steps of 15 degrees)');
+    const hostBox = () => handlesHost.getBoundingClientRect();
+    corners.forEach(c => c.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation(); remember();
+      const hb = hostBox(), d0 = Math.hypot(e.clientX - hb.left - cx, e.clientY - hb.top - cy) || 1, s0 = sel.k === 'o' ? item.scale : item.size;
+      const move = ev => {
+        const f = Math.hypot(ev.clientX - hb.left - cx, ev.clientY - hb.top - cy) / d0;
+        if (sel.k === 'o') item.scale = round(Math.min(3, Math.max(0.03, s0 * f))); else item.size = Math.round(Math.min(300, Math.max(20, s0 * f)));
+        const k = (item.keyframes || []).find(q => Math.abs(q.t - (now - item.start)) < 0.05); if (k && sel.k === 'o') k.scale = item.scale;
+        drawLayers();
+      };
+      const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); changed(); };
+      addEventListener('pointermove', move); addEventListener('pointerup', up);
+    }));
+    knob.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation(); remember();
+      const hb = hostBox();
+      const move = ev => {
+        let a = Math.atan2(ev.clientY - hb.top - cy, ev.clientX - hb.left - cx) * 180 / Math.PI + 90;
+        a = ((a + 540) % 360) - 180;
+        if (ev.shiftKey) a = Math.round(a / 15) * 15; else if ([0, 90, -90, 180, -180].some(s => Math.abs(a - s) < 3)) a = [0, 90, -90, 180, -180].find(s => Math.abs(a - s) < 3);
+        item.rotate = Math.round(a); drawLayers();
+      };
+      const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); changed(); };
+      addEventListener('pointermove', move); addEventListener('pointerup', up);
+    });
+  }
+  new ResizeObserver(() => drawHandles()).observe(layers);
+
+  // ---- keyboard access: Tab reaches every clip and row; Enter / Space chooses a clip ----
+  tracks.addEventListener('focusin', e => {
+    const el = e.target.closest && e.target.closest('.item'); if (!el || e.target !== el) return;
+    const k = el.dataset.k, i = +el.dataset.i; if (sel && sel.k === k && sel.i === i) return;
+    sel = { k, i }; extra.clear(); activeTrack = k === 'v' ? 'main' : (line[LIST[k]][i].track || activeTrack);
+    tracks.querySelectorAll('.item').forEach(x => x.classList.toggle('sel', x === el)); inspector(); drawLayers(); paintHeads();
+  });
+  tracks.addEventListener('keydown', e => {
+    const el = e.target.closest && e.target.closest('.item'); if (!el || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault(); e.stopPropagation(); const k = el.dataset.k, i = +el.dataset.i; const item = line[LIST[k]][i], list = chosen(), has = list.some(x => x.item === item);
+    if (e.shiftKey || e.ctrlKey) choose((has ? list.filter(x => x.item !== item) : list.concat([{ k, i, item }])).map(x => ({ k: x.k, i: line[LIST[x.k]].indexOf(x.item), item: x.item })));
+    else { const [a] = span(k, item); seek(a); }
+  });
+
   async function open() {
     if (!choices) {
       const got = await SF.api('/api/editor');

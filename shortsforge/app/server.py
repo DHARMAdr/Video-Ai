@@ -72,6 +72,7 @@ from .jobs import JobManager
 from .localai import LocalAI, LocalAIError
 from .memory import Memory
 from .settings import Settings
+from .prefs import Prefs
 
 STATIC_DIR = Path(__file__).parent / "static"
 CHUNK = 256 * 1024
@@ -100,6 +101,9 @@ class AppState:
         self.local_ai = LocalAI()                 # the built-in offline model
         self.settings.local_ready = self.local_ai.installed
         self.pick_file = None                     # set by desktop.py when a native dialog exists
+        self.prefs = Prefs(self.out_dir / "_prefs.json")   # your settings, kept on disk (see PREF_SHIM)
+        self.frameless = False                    # desktop.py sets True when the window has no system title bar
+        self.window_ctl = None                    # desktop.py sets a function(action) for minimise / maximise / close
         self.port = None                          # local door port
         self.lan_server = None                    # phone-door server (None = off)
         self.lan_port = None
@@ -463,7 +467,32 @@ SERVED_TYPES = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".png", ".jpg",
                 ".ass", ".txt", ".md"}
 
 
-def build_page() -> bytes:
+PREF_SHIM = """<script>
+/* WHY: the app starts on a new port every launch, and a browser keeps its storage per port, so
+   every setting (menu bar, panels, look) was forgotten. This shim keeps the same localStorage
+   calls working, but saves 'sf*' keys in a file on your computer (via /api/prefs) and puts them
+   back at the next start. HOW TO IMPROVE: save per-profile files, or sync them to the cloud. */
+(() => {
+  const seed = %PREFS%, data = Object.assign({}, seed);
+  let timer = 0, tok = new URLSearchParams(location.search).get('t') || '';
+  const push = () => { clearTimeout(timer); timer = setTimeout(() => { try { fetch('/api/prefs', { method: 'POST', headers: { 'X-Token': tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ set: data }) }); } catch (e) {} }, 400); };
+  const shim = {
+    getItem: k => Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null,
+    setItem: (k, v) => { data[k] = String(v); push(); },
+    removeItem: k => { delete data[k]; push(); },
+    clear: () => { Object.keys(data).forEach(k => delete data[k]); push(); },
+    key: i => Object.keys(data)[i] || null,
+    get length() { return Object.keys(data).length; }
+  };
+  try { Object.defineProperty(window, 'localStorage', { value: shim, configurable: true }); } catch (e) { /* keep the browser's own */ }
+  window.__FRAMELESS__ = %FRAMELESS%;
+  if (window.__FRAMELESS__) document.documentElement.dataset.frameless = '1';
+})();
+</script>
+"""
+
+
+def build_page(state=None) -> bytes:
     """index.html with the other screens' scripts (static/*.js) placed inside it.
 
     WHY: one single page needs one token check, and each screen's code stays in its own file.
@@ -471,7 +500,11 @@ def build_page() -> bytes:
     page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     scripts = "".join(f"<script>\n{p.read_text(encoding='utf-8')}\n</script>\n"
                       for p in sorted(STATIC_DIR.glob("*.js")))
-    return page.replace("<!--EXTRA-SCRIPTS-->", scripts).encode("utf-8")
+    page = page.replace("<!--EXTRA-SCRIPTS-->", scripts)
+    prefs = state.prefs.all() if state is not None else {}
+    shim = (PREF_SHIM.replace("%PREFS%", json.dumps(prefs).replace("</", "<\\/"))
+            .replace("%FRAMELESS%", "true" if state is not None and state.frameless else "false"))
+    return page.replace("<head>", "<head>\n" + shim, 1).encode("utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -551,7 +584,7 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             q = self._query()
 
             if route == "/":
-                page = build_page()
+                page = build_page(state)
                 return self._send(200, page, "text/html; charset=utf-8")
             if route == "/api/info":
                 return self._json({"version": __version__, "out_dir": str(state.out_dir),
@@ -606,6 +639,10 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 return self._json({"filters": list(editor.FILTERS), "effects": list(editor.EFFECTS),
                                    "animations": list(editor.TEXT_ANIMATIONS),
                                    "stickers": list(editor.layers.STICKERS),
+                                   # your own sticker pictures: drop PNG / WebP files in <output folder>/stickers
+                                   "my_stickers": sorted(str(f) for f in (state.out_dir / "stickers").glob("*")
+                                                         if f.suffix.lower() in editor.layers.IMAGE_TYPES)[:300]
+                                   if (state.out_dir / "stickers").is_dir() else [],
                                    "transitions": list(editor.TRANSITIONS),
                                    "aspects": list(editor.SIZES), "draft": edits.load_draft(state.out_dir),
                                    "curves": {n: editor.extras.curve_factor(n) for n in editor.extras.CURVES},
@@ -630,6 +667,10 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 if not self._local_only():
                     return
                 return self._json({"text": report.build(state)})
+            if route == "/api/prefs":
+                if not self._local_only():
+                    return
+                return self._json({"prefs": state.prefs.all()})
             if route == "/api/chat":
                 return self._json({"messages": load_chat(state)})
             if route == "/api/settings":
@@ -786,6 +827,8 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 return self._upload()
             if route == "/api/voice":
                 return self._voice()
+            if route == "/api/voiceover":
+                return self._voiceover()
             payload = self._body()
             inside = (state.out_dir) if lan else None   # phone: only files inside the app folder
             # remembered with the job, so an interrupted job can be started again with "Resume"
@@ -1048,6 +1091,18 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             if route == "/api/chat/clear":
                 save_chat(state, [])
                 return self._json({"ok": True})
+            if route == "/api/prefs":
+                if not self._local_only():
+                    return
+                state.prefs.replace(payload.get("set") or {})
+                return self._json({"ok": True})
+            if route == "/api/window":
+                if not self._local_only():
+                    return
+                if state.window_ctl is None:
+                    return self._json({"ok": False, "why": "This is not the app window."})
+                state.window_ctl(str(payload.get("action", "")))
+                return self._json({"ok": True})
             if route == "/api/settings":
                 if not self._local_only():
                     return
@@ -1094,6 +1149,33 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 self.close_connection = True
                 raise ValueError("The recording is empty or too long.")
             return self._json({"text": voice.transcribe_audio(self.rfile.read(length))})
+
+        def _voiceover(self):
+            """A voiceover recording (raw bytes from the microphone) -> saved as an .m4a sound -> {"path", "duration"}.
+
+            WHY: the editor's Voiceover button records you while the video plays and puts the sound on its own
+            row. The file is kept in the output folder (voiceovers) so it is still there next time.
+            """
+            import subprocess
+            import time
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= 200 * 1024 * 1024:
+                self.close_connection = True
+                raise ValueError("The recording is empty or too long.")
+            data = self.rfile.read(length)
+            folder = state.out_dir / "voiceovers"
+            folder.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            raw, final = folder / f"voice_{stamp}.webm", folder / f"voice_{stamp}.m4a"
+            raw.write_bytes(data)
+            try:
+                subprocess.run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(raw), "-vn", "-ac", "2", "-ar", "48000",
+                                "-c:a", "aac", "-b:a", "192k", str(final)], check=True, capture_output=True, timeout=600)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as err:
+                raise ValueError("The recording could not be read. Try again.") from err
+            finally:
+                raw.unlink(missing_ok=True)
+            return self._json({"path": str(final), "duration": ingest.probe(final)["duration"]})
 
         def _editor(self, payload: dict):
             """Save the draft, or render it (preview or final)."""

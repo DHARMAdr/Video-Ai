@@ -400,6 +400,13 @@ The editor timeline shows film strips and sound waves.
 - **Player**: click the picture to play / pause, double click for full screen, then use the arrow keys like in VLC.
 - **Ask Forge** shows everything you said to Forge in the editor, and the other way round.
 
+### What is new in v0.20 (how to use it)
+- **Rows**: the timeline starts with one row named after your video. Add a picture, text, sticker or video and it gets its own row above; sounds go below. Use the lock / eye / speaker buttons on each row; drag a row's grip to reorder; click a row name then press Ctrl+V to paste there.
+- **Panels**: hover a panel to see its name; the square button cycles small / big / normal. Use "Panels..." at the top to restore the default, bring back closed panels, pick a saved layout or "Create manually...".
+- **Flip / Remove background / Enhance / Voiceover** are in the edit tools. Fit shrinks the whole timeline to the width; Ctrl+mouse wheel or Ctrl +/- zooms.
+- **Your settings are saved** in the output folder (`_prefs.json`), so they stay after you close or reinstall the app.
+- **Reusable algorithms**: see the `algorithm_core` folder and its `ALGORITHMS.txt`.
+
 ### Assistant
 **Setting up the assistant (Settings, bottom-left on PC, gear icon on phone)**
 - **Option 0, built in (new in v0.6.0), free and offline:** choose **Built-in**, keep **Qwen3.5 9B** (for an
@@ -640,6 +647,8 @@ Newer parts: `topics.py` (topic changes), `follow.py` (moving crop), `find/` (fi
 | `shortsforge/app/static/icons.js` | NEW v0.15.0: Lucide icons (ISC licence) + tooltip box with shortcut keys; `data-icon`, `data-tip`, `data-key`, class `ico` |
 | `shortsforge/app/router_editor.py` | NEW v0.14.0: editor/settings commands understood without any AI ("cut 2 to 6 minutes") |
 | `shortsforge/editor_layers.py` | NEW v0.9.0: overlays, stickers, green screen, keyframes, extra sounds (v0.19: per-clip look) |
+| `shortsforge/app/prefs.py` | NEW v0.20.0: saves the `sf*` settings in `_prefs.json` so they survive restarts / reinstalls |
+| `algorithm_core/` | NEW v0.20.0: flat reusable copy of the kill / play / speech / tracking algorithms + ALGORITHMS.txt + selftest.py |
 | `shortsforge/tracks.py` | NEW v0.19.0: what a track's hide / mute / volume / layer mean when the video is made |
 | `tests/test_find.py` | NEW v0.9.0: finder tests on a drawn game video, safety tests |
 | `shortsforge/picture.py` | NEW v0.12.0: finds the game picture inside black borders; all kill-feed measures use it |
@@ -1001,6 +1010,21 @@ Real-ESRGAN, approved plugins, web how-to research stay pending.
 - **Look**: Settings -> Look -> Icon size (Small is the new default, like CapCut); toolbars shrink and wrap by themselves when a panel is narrow (container queries); the timeline is resizable from its bottom corner.
 - Tests: `tests/test_v019_tracks.py` (+1 in `test_assistant.py`); browser mocks mock18/19/20 and chat1 (kept outside the repo).
 - **Honest limits**: the main row (V1) can be locked and muted but not hidden; texts are always drawn above pictures (a text track's layer does nothing); overlays play at normal speed (a sped-up piece dropped on a track loses its speed); "clarity" shows only in the export, not in the live preview; the share link to the ChatGPT chat could not be read (only the page title came back), so the design follows the written description and the CapCut screenshots. Windows window, microphone and the portable run are untested by me. Kill detection, `pipeline.py` and the game files were not touched.
+
+- **2026-12-10, v0.20.0** - Big editor round from the user's long voice note of 2026-12-08.
+  - **Window**: borderless by default (own thin strip with minimise / maximise / close, drag area, double click = maximise). Settings > Look > Window frame can switch back to the normal Windows title bar (`desktop.py`, `window_ctl`; page calls `POST /api/window`). Not yet tried on a real Windows PC (see limits).
+  - **Settings that survive**: `shortsforge/app/prefs.py` stores every `sf*` setting in `<output folder>/_prefs.json`; `server.py` injects a localStorage shim (`PREF_SHIM`) so panel layouts, look, menus and shortcuts come back after restarts, new WebView profiles and reinstalls. Routes `GET/POST /api/prefs`.
+  - **Timeline**: starts with ONE row named after the video. New video / image / text / sticker go to their own new row above, sounds below; no row limit (`MAX_TRACKS` 200), no 10-minute / 60-piece limits. Overlays, texts and sounds may be longer than the video (black background, silence) and can run "until the end" (`END` sentinel). The main row can be hidden. Hidden rows are left out of the export and the preview. Lock / hide / mute per row; rows can be reordered by dragging; paste goes to the chosen row (Ctrl+C copies, move removes from the old row); marquee selection (mouse drag, long press on touch); Linkage and Track magnet buttons (Alt+L / Alt+N); Fit button (shrinks the whole timeline to the screen), Ctrl+wheel and Ctrl +/- zoom, zoom slider.
+  - **Clip tools**: Flip (reverse / mirror / rotate 360 for video, image, text, sound), Remove background (general subject, uses `matting.py`), Enhance popup (stabilise, quality, voice, noise; selected or all), Voiceover mic button (records on a new row, `POST /api/voiceover`).
+  - **Panels**: 3 sizes on every panel (small titles-only line, normal ~7 cm with scroll, big), names shown on hover, Timeline panel is movable too, one "Panels..." dropdown (default layout, closed panels, saved layouts, "Create manually..." blueprint dialog to drag / rename / hide panels and save the layout under `sf.layouts`). The reload and shortcut buttons next to it were removed; the duplicate sticker select above the player is hidden.
+  - **Library**: more text styles (10), emoji stickers (famous: fire, heart, skull ...), your own PNG stickers from `<output>/stickers`, thin scroll bars.
+  - **Menu bar audit**: every item clicked in a browser mock; File/Edit/View/Clip/Sequence/Effects/Window/Help all work; new items (Flip, Remove background, Enhance, Voiceover, Linkage, Track magnet); "Show / hide top bar" now really toggles (Ctrl+Shift+M).
+  - **Ask Forge**: new tools `editor_add_row`, `editor_row`, `editor_flip`, `editor_enhance`, `editor_remove_background`; emoji stickers; `describe()` lists rows.
+  - **Live dictation**: `voice.js` uses the browser's SpeechRecognition to type words into the box while you speak; falls back to the old local recording (Whisper) when it is missing or blocked.
+  - **Algorithm core**: folder `algorithm_core/` = flat copy of the kill-detection, play grouping, speech scoring and tracking code + `ALGORITHMS.txt` (plain-English steps) + `selftest.py`. A test keeps the kill code identical to the app's.
+  - Bugs found by the browser mock and fixed: two "used before defined" crashes in the keyboard table; Fit left 5 seconds of padding out of its maths.
+  - Tests: `tests/test_v020_timeline.py`, `tests/test_v020_forge.py`, `tests/test_algorithm_core.py`; browser mocks (kept outside the repo) mock21 (16 checks), smoke21, menu21, voice21, pref21.
+  - **Honest limits**: not tried on a real Windows frameless window (drag / resize edges); microphone recording and SpeechRecognition need WebView2 + internet (live typing) and a real mic; touch long-press and the live background-removal preview were not run on a real touch screen; `test_clipping` face-detector test fails in the sandbox on the last commit too (environment).
 
 *(Add a new line here every time something changes.)*
 

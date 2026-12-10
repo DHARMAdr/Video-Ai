@@ -13,7 +13,9 @@ HOW it works:
        plain colour.
 
 HONEST LIMITS:
-    - The model was made for people near the camera (talking, streaming). Small or far people,
+    - v0.20: when no person is found, the main subject (animal, product, logo) is cut out with a plain-background
+    key or GrabCut (see subject_matte).
+  - The model was made for people near the camera (talking, streaming). Small or far people,
       hands holding things, and hair edges are less accurate. It only knows PEOPLE.
     - It runs on the processor: roughly 10 to 30 frames per second.
 
@@ -69,6 +71,53 @@ def matte(rgb: np.ndarray) -> np.ndarray:
     return np.clip((full - 0.2) / 0.6, 0.0, 1.0)
 
 
+def subject_matte(rgb: np.ndarray) -> np.ndarray:
+    """0..1 "is the main thing" for pictures with NO person (an animal, a bird, a product, a logo).
+
+    WHY: the person model only knows people. You asked for "the main subject" in general.
+    HOW:
+      1. If the edges of the picture are one plain colour (black, white, a studio wall), everything that is
+         clearly different from that colour is the subject. Fast and clean.
+      2. Otherwise OpenCV GrabCut guesses the subject: it assumes it sits in the middle and learns what the
+         edge colours look like.
+    Small holes are filled and the edge is softened a little. HOW TO IMPROVE: a salient-object network
+    (U2-Net) would also handle busy backgrounds well.
+    """
+    import cv2
+    h, w = rgb.shape[:2]
+    scale = min(1.0, 320 / max(h, w))
+    small = cv2.resize(rgb, (max(8, int(w * scale)), max(8, int(h * scale))), interpolation=cv2.INTER_AREA)
+    sh, sw = small.shape[:2]
+    m = max(2, int(min(sh, sw) * 0.04))
+    edge = np.concatenate([small[:m].reshape(-1, 3), small[-m:].reshape(-1, 3),
+                           small[:, :m].reshape(-1, 3), small[:, -m:].reshape(-1, 3)]).astype(np.float32)
+    base = np.median(edge, axis=0)
+    if float(np.mean(np.linalg.norm(edge - base, axis=1) < 28)) > 0.85:       # a plain background
+        dist = np.linalg.norm(small.astype(np.float32) - base, axis=2)
+        mask = np.clip((dist - 22.0) / 30.0, 0.0, 1.0)
+    else:                                                                      # busy background: GrabCut
+        gc = np.zeros((sh, sw), np.uint8)
+        rect = (max(1, sw // 12), max(1, sh // 12), max(2, sw * 5 // 6), max(2, sh * 5 // 6))
+        try:
+            cv2.grabCut(cv2.cvtColor(small, cv2.COLOR_RGB2BGR), gc, rect, np.zeros((1, 65)), np.zeros((1, 65)), 3, cv2.GC_INIT_WITH_RECT)
+            mask = np.where((gc == cv2.GC_FGD) | (gc == cv2.GC_PR_FGD), 1.0, 0.0).astype(np.float32)
+        except cv2.error:
+            mask = np.ones((sh, sw), np.float32)
+    binary = (mask > 0.5).astype(np.uint8)
+    binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))          # fill small holes
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(binary)
+    if count > 2:                                                                          # drop tiny specks, keep real parts
+        keep = [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] >= 0.02 * sh * sw]
+        binary = np.isin(labels, keep).astype(np.uint8) if keep else binary
+    soft = cv2.GaussianBlur(binary.astype(np.float32), (0, 0), 1.2)
+    return np.clip(cv2.resize(soft, (w, h), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
+
+
+def auto_matte(rgb: np.ndarray, mode: str) -> np.ndarray:
+    """mode "person" uses the person model, "subject" the general one."""
+    return matte(rgb) if mode == "person" else subject_matte(rgb)
+
+
 def compose(rgb: np.ndarray, alpha: np.ndarray, background: str) -> np.ndarray:
     """The new frame (RGBA when background is "transparent", otherwise RGB)."""
     import cv2
@@ -94,7 +143,11 @@ def process(source, start: float, duration: float, out: Path, background: str,
         raise ValueError("Unknown background.")
     if duration > MAX_SECONDS:
         raise ValueError("Background removal works on pieces up to 3 minutes.")
-    _load()
+    try:
+        _load()
+        have_model = True
+    except ValueError:                           # no person model installed: the general subject cut still works
+        have_model = False
     info = ingest.probe(Path(source))
     scale = min(1.0, 1920 / max(info["width"], info["height"]))
     w, h = int(info["width"] * scale) // 2 * 2, int(info["height"] * scale) // 2 * 2
@@ -118,13 +171,17 @@ def process(source, start: float, duration: float, out: Path, background: str,
     writer = subprocess.Popen(command + [str(out)], stdin=subprocess.PIPE,
                               stderr=subprocess.DEVNULL)
     size, previous, count = w * h * 3, None, 0
+    mode = None                                  # decided from the first picture: a person, or "something else"
     try:
         while True:
             raw = reader.stdout.read(size)
             if len(raw) < size:
                 break
             rgb = np.frombuffer(raw, np.uint8).reshape(h, w, 3)
-            alpha = matte(rgb)
+            if mode is None:
+                mode = "person" if have_model and float(matte(rgb).mean()) > 0.03 else "subject"
+                log("Background removal: found a person." if mode == "person" else "Background removal: no person, using the main subject.")
+            alpha = auto_matte(rgb, mode)
             if previous is not None:
                 alpha = alpha * (1 - SMOOTH) + previous * SMOOTH
             previous = alpha

@@ -198,8 +198,28 @@ def main(argv=None) -> int:
     if not args.browser and not args.no_open:
         try:
             import webview
+            # BORDERLESS: no Windows title bar; the app draws its own (drag area + minimise / maximise /
+            # close in the top bar). Settings > Look > "Window frame" can switch back to the normal one.
+            borderless = state.prefs.all().get("sf-frame", "own") != "system"
+            state.frameless = borderless
             window = webview.create_window("ShortsForge", url, width=1280, height=840,
-                                           min_size=(980, 640))
+                                           min_size=(980, 640), frameless=borderless,
+                                           easy_drag=False)
+            big = {"on": False}
+
+            def window_ctl(action):
+                """minimise / maximise / close, called by the page (POST /api/window)."""
+                if action == "min":
+                    window.minimize()
+                elif action == "max":                 # one button: maximise, press again to restore
+                    if big["on"]:
+                        window.restore()
+                    else:
+                        window.maximize()
+                    big["on"] = not big["on"]
+                elif action == "close":
+                    window.destroy()
+            state.window_ctl = window_ctl
 
             def pick(kind):
                 """Native 'open file' dialog (called by the page through the server)."""

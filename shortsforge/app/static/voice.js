@@ -27,9 +27,35 @@
     box.addEventListener('change', () => { store(key, box.checked ? '1' : '0'); if (!box.checked && window.speechSynthesis) speechSynthesis.cancel(); });
   }
 
-  function stop() { if (recorder && recorder.state !== 'inactive') recorder.stop(); }
+  // ---- live typing while you speak ----
+  // WHY: you asked that words appear in the box AS you talk. HOW: the browser's SpeechRecognition (uses the internet in
+  // Edge/Chrome) gives "interim" words every moment; we show them after the text that was already in the box.
+  // If it is missing or fails (no internet, blocked), we fall back to the recorder below (Whisper on your PC).
+  // HOW TO IMPROVE: pick the language from a setting; show interim words in grey.
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let live = null;
+  function startLive() {
+    if (!SR) return false;
+    const input = target(), base = input.value ? input.value.replace(/\s+$/, '') + ' ' : '';
+    let finalText = '', failed = false;
+    live = new SR(); live.continuous = true; live.interimResults = true; live.lang = navigator.language || 'en-US';
+    live.onresult = e => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
+      input.value = base + finalText + interim; input.dispatchEvent(new Event('input'));
+    };
+    live.onerror = e => { failed = true; live = null; micText('🎤'); say('Live typing is not available (' + e.error + '). Press the microphone again to record instead.'); window.__sfLiveFailed = true; };
+    live.onend = () => { if (failed) return; live = null; micText('🎤'); say(''); input.focus();
+      if ($('#vSend').checked && input.value.trim()) { const text = input.value; setTimeout(() => { if (input.value === text) { input.value = ''; SF.send(text); } }, 900); } };
+    try { live.start(); } catch (e) { live = null; return false; }
+    micText('■'); say('Listening... your words appear as you speak. Press ■ when done.');
+    return true;
+  }
+
+  function stop() { if (live) { live.stop(); return; } if (recorder && recorder.state !== 'inactive') recorder.stop(); }
 
   async function start() {
+    if (!window.__sfLiveFailed && startLive()) return;     // live typing first; recorder is the fallback
     if (!navigator.mediaDevices || !window.MediaRecorder) {
       say('This browser does not allow the microphone here (phones need a secure address). Use the microphone key on your phone keyboard instead.');
       return;
@@ -76,7 +102,7 @@
       if ((spoke && quiet > 2) || total > 60) stop();
     }, 200);
   }
-  mics.forEach(m => m.addEventListener('click', () => (recorder ? stop() : start())));
+  mics.forEach(m => m.addEventListener('click', () => (recorder || live ? stop() : start())));
 
   // read answers aloud (uses the voices that come with Windows)
   addEventListener('sf:reply', e => {

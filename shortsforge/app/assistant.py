@@ -290,6 +290,16 @@ TOOLS += [
            "size": {"type": "integer", "enum": list(editor.RESOLUTIONS)},
            "fps": {"type": "integer", "enum": list(editor.FRAME_RATES)},
            "fit": {"type": "string", "enum": list(editor.FITS)}}),
+    _tool("editor_add_row", "Add a new empty row to the timeline (name optional).", {"name": _STR}),
+    _tool("editor_row", "Lock, hide or mute a timeline row (by its name). Hidden rows are also left out of the export.",
+          {"row": _STR, "locked": _BOOL, "hidden": _BOOL, "muted": _BOOL, "new_name": _STR}, ["row"]),
+    _tool("editor_flip", "Reverse, mirror or rotate things on the timeline. kind: piece, video, image, sticker, text or sound; "
+          "number from 1 (leave out for all of that kind).",
+          {"kind": _STR, "number": _INT, "reverse": _BOOL, "mirror": _BOOL, "rotate": {"type": "number", "description": "degrees, 360 turns it fully"}}, ["kind"]),
+    _tool("editor_enhance", "Enhance a piece, overlay or sound: stabilise, better quality, clearer voice, less noise.",
+          {"kind": _STR, "number": _INT, "stabilize": _BOOL, "quality": _BOOL, "voice": _BOOL, "denoise": _BOOL}, ["kind"]),
+    _tool("editor_remove_background", "Cut the person / animal / main subject out of a video or picture overlay (number from 1).",
+          {"number": _INT, "on": _BOOL}),
     _tool("editor_undo", "Undo the last change to the editor timeline."),
     _tool("editor_redo", "Redo what was undone."),
     _tool("editor_clear", "Empty the whole editor timeline (can be undone)."),
@@ -340,7 +350,8 @@ CHANGING_TOOLS = {"make_shorts", "trim_clip", "add_clip", "remember_note", "writ
                   "editor_delete_piece", "editor_move_piece", "editor_change", "editor_add_text",
                   "editor_clear_texts", "editor_captions", "editor_add_overlay", "editor_add_music",
                   "editor_transition", "editor_set_format", "editor_undo", "editor_redo", "editor_clear",
-                  "editor_export", "set_shortcut", "reset_shortcuts"}
+                  "editor_export", "set_shortcut", "reset_shortcuts", "editor_add_row", "editor_row", "editor_flip",
+                  "editor_enhance", "editor_remove_background"}
 MAX_SEARCHES = 3
 
 
@@ -689,6 +700,26 @@ class ToolBox:
         return self._edit(timeline_ops.add_text, text, start_seconds, end_seconds, height, size, color,
                           style, animation)
 
+    def t_editor_add_row(self, name="New row"):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.add_row, name)
+
+    def t_editor_row(self, row, locked=None, hidden=None, muted=None, new_name=None):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.set_row, row, locked, hidden, muted, new_name)
+
+    def t_editor_flip(self, kind, number=None, reverse=None, mirror=None, rotate=None):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.flip, kind, number, reverse, mirror, rotate)
+
+    def t_editor_enhance(self, kind, number=None, stabilize=None, quality=None, voice=None, denoise=None):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.enhance, kind, number, stabilize, quality, voice, denoise)
+
+    def t_editor_remove_background(self, number=None, on=True):
+        from .. import timeline_ops
+        return self._edit(timeline_ops.remove_background, number, on)
+
     def t_editor_clear_texts(self):
         from .. import timeline_ops
         return self._edit(timeline_ops.clear_texts)
@@ -713,7 +744,7 @@ class ToolBox:
                              opacity=1.0):
         from .. import timeline_ops
         from ..editor_layers import STICKERS
-        if file not in STICKERS:
+        if file not in STICKERS and not str(file).startswith("emoji:"):
             file = self._file_for_editor(file, "overlay")
         return self._edit(timeline_ops.add_overlay, file, start_seconds, end_seconds, x, y, scale, opacity)
 
@@ -1384,7 +1415,7 @@ ToolBox.labels.update({
         "editor_add_video": "Added a video to the timeline", "editor_keep_range": "Cut the timeline to a range",
         "editor_remove_range": "Removed a part of the timeline", "editor_split": "Split the timeline",
         "editor_delete_piece": "Deleted a piece", "editor_move_piece": "Moved a piece",
-        "editor_change": "Changed a piece", "editor_add_text": "Added text", "editor_clear_texts": "Removed the texts",
+        "editor_change": "Changed a piece", "editor_add_text": "Added text", "editor_clear_texts": "Removed the texts", "editor_add_row": "Added a row", "editor_row": "Changed a row", "editor_flip": "Flipped", "editor_enhance": "Enhanced", "editor_remove_background": "Removed the background",
         "editor_add_overlay": "Added an overlay", "editor_add_music": "Added music",
         "editor_transition": "Set the transition", "editor_set_format": "Changed the picture format",
         "editor_undo": "Undid the last change", "editor_redo": "Redid the change", "editor_clear": "Cleared the timeline",

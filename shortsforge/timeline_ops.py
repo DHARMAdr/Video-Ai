@@ -28,7 +28,8 @@ from . import editor, ingest
 
 MIN_PIECE = 0.2                    # the editor refuses pieces shorter than this
 PIECE_FIELDS = {"speed", "volume", "filter", "effect", "zoom", "pan_x", "pan_y", "mirror", "reverse",
-                "rotate", "fade_in", "fade_out", "brightness", "contrast", "saturation"}
+                "rotate", "fade_in", "fade_out", "brightness", "contrast", "saturation",
+                "stabilize", "enhance", "denoise", "voice"}
 MAX_HISTORY = 40
 
 
@@ -105,7 +106,10 @@ def describe(tl: dict) -> dict:
             "texts": [{"text": t["text"], "start": t.get("start", 0), "end": t.get("end")} for t in tl["texts"]],
             "overlays": len(tl["overlays"]), "music": bool(tl.get("music")),
             "extra_outputs": [f"{o.get('aspect')} {o.get('resolution') or 'original'}" for o in tl.get("outputs") or []],
-            "transition": (tl.get("transition") or {}).get("type", "none")}
+            "transition": (tl.get("transition") or {}).get("type", "none"),
+            "rows": [{"id": t.get("id"), "name": t.get("name"), "locked": bool(t.get("locked")),
+                      "hidden": bool(t.get("hidden")), "muted": bool(t.get("muted"))} for t in tl.get("tracks") or []],
+            "sounds": len(tl.get("audio") or [])}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -284,7 +288,7 @@ def add_overlay(tl: dict, source: str, start=0.0, end=None, x=0.5, y=0.5, scale=
     source = str(source or "").strip().strip('"')
     suffix = Path(source).suffix.lower()
     if kind is None:
-        kind = "sticker" if source in editor.layers.STICKERS else \
+        kind = "sticker" if (source in editor.layers.STICKERS or source.startswith("emoji:")) else \
             ("image" if suffix in editor.layers.IMAGE_TYPES else "video")
     start = max(0.0, float(start or 0))
     if end is None:
@@ -389,3 +393,93 @@ class Draft:
         self.history_file.write_text(json.dumps(history), encoding="utf-8")
         self._save(following)
         return following
+
+
+# ---------------------------------------------------------------------------------------------
+# Rows (tracks), flip, enhance, remove background  (v0.20: everything the editor buttons do is also here,
+# so the Ask Forge assistant can do it by talking).
+# HOW TO IMPROVE: let rows be reordered, and let "remove background" also work on the main video row.
+# ---------------------------------------------------------------------------------------------
+KINDS = {"video": "overlays", "image": "overlays", "sticker": "overlays", "overlay": "overlays",
+         "text": "texts", "sound": "audio", "audio": "audio", "piece": "segments", "main": "segments"}
+
+
+def _row(tl: dict, row) -> dict:
+    """Find a row by its name or id (not case sensitive)."""
+    wanted = str(row or "").strip().lower()
+    for t in tl.get("tracks") or []:
+        if wanted in (str(t.get("id")).lower(), str(t.get("name", "")).lower()):
+            return t
+    raise ValueError("No row with that name. Rows now: " + ", ".join(str(t.get("name")) for t in tl.get("tracks") or []))
+
+
+def add_row(tl: dict, name="New row") -> dict:
+    tl = _copy(tl)
+    rows = tl.setdefault("tracks", [])
+    if len(rows) >= 200:
+        raise ValueError("That is the most rows (200).")
+    used = {str(t.get("id")) for t in rows}
+    n = len(rows) + 1
+    while "r%d" % n in used:
+        n += 1
+    rows.append({"id": "r%d" % n, "name": str(name or "New row")[:40], "locked": False, "hidden": False,
+                 "muted": False, "volume": 1.0, "layer": float(max([t.get("layer", 0) for t in rows] + [0]) + 1)})
+    return tl
+
+
+def set_row(tl: dict, row, locked=None, hidden=None, muted=None, name=None) -> dict:
+    tl = _copy(tl)
+    t = _row(tl, row)
+    for key, value in (("locked", locked), ("hidden", hidden), ("muted", muted)):
+        if value is not None:
+            t[key] = bool(value)
+    if name:
+        t["name"] = str(name)[:40]
+    return tl
+
+
+def _item(tl: dict, kind: str, number):
+    lst = KINDS.get(str(kind or "").lower())
+    if not lst:
+        raise ValueError("Say what to change: " + ", ".join(sorted(KINDS)))
+    items = tl.get(lst) or []
+    if not items:
+        raise ValueError("There is nothing of that kind on the timeline yet.")
+    if number in (None, 0, "all"):
+        return items
+    i = int(number) - 1
+    if not 0 <= i < len(items):
+        raise ValueError("Number %s does not exist (1 to %d)." % (number, len(items)))
+    return [items[i]]
+
+
+def flip(tl: dict, kind: str, number=None, reverse=None, mirror=None, rotate=None) -> dict:
+    """Reverse / mirror / rotate pieces, overlays, texts or sounds (reverse: video pieces, video overlays, sounds)."""
+    tl = _copy(tl)
+    for it in _item(tl, kind, number):
+        if reverse is not None and KINDS[str(kind).lower()] != "texts":
+            it["reverse"] = bool(reverse)
+        if mirror is not None and KINDS[str(kind).lower()] != "audio":
+            it["mirror"] = bool(mirror)
+        if rotate is not None and KINDS[str(kind).lower()] not in ("audio",):
+            it["rotate"] = float(rotate) if KINDS[str(kind).lower()] != "segments" else int(rotate) % 360
+    return tl
+
+
+def enhance(tl: dict, kind: str, number=None, stabilize=None, quality=None, voice=None, denoise=None) -> dict:
+    tl = _copy(tl)
+    for it in _item(tl, kind, number):
+        for key, value in (("stabilize", stabilize), ("enhance", quality), ("voice", voice), ("denoise", denoise)):
+            if value is not None:
+                it[key] = bool(value)
+    return tl
+
+
+def remove_background(tl: dict, number=None, on=True) -> dict:
+    """Cut the main subject (person, animal, bird ...) out of a video or picture overlay."""
+    tl = _copy(tl)
+    for it in _item(tl, "overlay", number):
+        if it.get("kind") == "sticker":
+            continue
+        it["remove_bg"] = bool(on)
+    return tl

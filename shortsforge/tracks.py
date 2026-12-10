@@ -26,7 +26,7 @@ HOW TO IMPROVE:
 """
 
 MAIN = "main"
-MAX_TRACKS = 24
+MAX_TRACKS = 200
 
 
 def _volume(value) -> float:
@@ -72,6 +72,8 @@ def apply(timeline: dict) -> dict:
         return 0.0 if t["muted"] else t["volume"]
 
     main = info.get(MAIN)
+    if main and main["hidden"]:                        # v0.20: the main video may be hidden; the result then has a black background
+        out["hide_main"] = True
     if main and (main["muted"] or main["volume"] != 1.0):
         out["segments"] = [dict(s, volume=float(s.get("volume", 1.0) or 0.0) * loudness(main))
                            for s in timeline.get("segments") or []]

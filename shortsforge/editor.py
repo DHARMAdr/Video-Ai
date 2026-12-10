@@ -45,9 +45,10 @@ SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "4:5":
          "original": (0, 0)}
 FITS = ("crop", "blur", "bars")
 FPS = 30
-MAX_SEGMENTS, MAX_TEXTS, MAX_SECONDS = 60, 400, 600
+MAX_SEGMENTS, MAX_TEXTS, MAX_SECONDS = 1000, 1000, 14400     # v0.20: was 60 pieces / 10 minutes; now 4 hours
 TEXT_ANIMATIONS = ("none", "pop", "fade", "slide up", "slide left")
 RESOLUTIONS = (0, 480, 720, 1080, 1440, 2160)   # short side in pixels; 0 = as big as the original video
+MAX_REVERSE = 120                              # seconds of one reversed piece (ffmpeg keeps it all in memory)
 MAX_OUTPUTS = 4                                  # extra outputs made together in one click
 FRAME_RATES = (24, 25, 30, 50, 60)
 
@@ -211,6 +212,8 @@ def clean(timeline: dict) -> dict:
             "pan_x": _num(raw.get("pan_x"), 0.0, -1.0, 1.0),
             "pan_y": _num(raw.get("pan_y"), 0.0, -1.0, 1.0),
             "mirror": bool(raw.get("mirror")), "reverse": bool(raw.get("reverse")),
+            "stabilize": bool(raw.get("stabilize")), "enhance": bool(raw.get("enhance")),      # Enhance menu
+            "denoise": bool(raw.get("denoise")), "voice": bool(raw.get("voice")),
             "rotate": rotate if rotate in (0, 90, 180, 270) else 0,
             "fade_in": _num(raw.get("fade_in"), 0.0, 0.0, 5.0),
             "fade_out": _num(raw.get("fade_out"), 0.0, 0.0, 5.0),
@@ -228,9 +231,9 @@ def clean(timeline: dict) -> dict:
     total = sum((s["end"] - s["start"]) / s["speed"] * extras.curve_factor(s["curve"])
                 for s in segments)
     if total > MAX_SECONDS:
-        raise ValueError("The edit is longer than 10 minutes.")
-    if any(s["reverse"] and s["end"] - s["start"] > 30 for s in segments):
-        raise ValueError("Reverse works on pieces up to 30 seconds (it needs a lot of memory).")
+        raise ValueError("The edit is longer than 4 hours.")
+    if any(s["reverse"] and s["end"] - s["start"] > MAX_REVERSE for s in segments):
+        raise ValueError(f"Reverse works on pieces up to {MAX_REVERSE} seconds (it needs a lot of memory). Cut the piece shorter first.")
 
     texts = []
     for raw in (timeline.get("texts") or [])[:MAX_TEXTS]:
@@ -246,6 +249,7 @@ def clean(timeline: dict) -> dict:
                       "x": _num(raw.get("x"), 0.5, 0.0, 1.0), "y": _num(raw.get("y"), 0.2, 0.0, 1.0),
                       "size": _num(raw.get("size"), 80, 20, 300), "color": color,
                       "style": _choice(raw.get("style"), TEXT_STYLES, "outline"),
+                      "rotate": _num(raw.get("rotate"), 0.0, -360.0, 360.0), "mirror": bool(raw.get("mirror")),
                       "pop": bool(raw.get("pop", True)),
                       "anim": _choice(raw.get("anim"), TEXT_ANIMATIONS,
                                       "pop" if raw.get("pop", True) else "none")})
@@ -267,6 +271,7 @@ def clean(timeline: dict) -> dict:
             "audio": layers.clean_audio(timeline.get("audio"), AUDIO_TYPES),
             "resolution": _pick_number(timeline.get("resolution"), RESOLUTIONS, 1080),
             "range": _range(timeline.get("range")),
+            "hide_main": bool(timeline.get("hide_main")),
             "fps": _pick_number(timeline.get("fps"), FRAME_RATES, FPS),
             "transition": {"type": _choice(transition.get("type"), TRANSITIONS, "none"),
                            "seconds": _num(transition.get("seconds"), 0.5, 0.1, 2.0)}}
@@ -301,7 +306,7 @@ def segment_filter(seg: dict, width: int, height: int, fit: str, bar: str = "000
         graph = (f"[0:v]{head},scale={width}:{height}:force_original_aspect_ratio=increase,"
                  f"crop={width}:{height}")
 
-    after = [f"fps={seg.get('out_fps', FPS)}", "setsar=1"]
+    after = [f"fps={seg.get('out_fps', FPS)}", "setsar=1"] + layers.enhance_video(seg)
     if FILTERS[seg["filter"]]:
         after.append(FILTERS[seg["filter"]])
     if (seg["brightness"], seg["contrast"], seg["saturation"]) != (0.0, 1.0, 1.0):
@@ -373,7 +378,7 @@ def audio_filter(seg: dict) -> str:
     while speed > 2.0:
         chain.append("atempo=2.0")
         speed /= 2.0
-    chain += [f"atempo={speed:.4f}", f"volume={seg['volume']:.3f}"]
+    chain += layers.enhance_audio(seg) + [f"atempo={speed:.4f}", f"volume={seg['volume']:.3f}"]
     if seg["fade_in"] > 0:
         chain.append(f"afade=t=in:st=0:d={seg['fade_in']:.2f}")
     if seg["fade_out"] > 0:
@@ -477,6 +482,10 @@ def build_text_file(texts: list, width: int, height: int) -> str:
         words = t["text"].replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", "\\N")
         r, g, b = t["color"][0:2], t["color"][2:4], t["color"][4:6]
         tags = f"\\an5\\pos({int(t['x'] * width)},{int(t['y'] * height)})\\fs{int(t['size'])}\\c&H{b}{g}{r}&"
+        if t.get("rotate"):
+            tags += f"\\frz{-t['rotate']:.1f}"          # ASS turns the other way round, so the sign is flipped
+        if t.get("mirror"):
+            tags += "\\fry180"                          # flip the letters left to right
         anim = t.get("anim", "pop" if t.get("pop") else "none")
         if anim == "pop":
             tags += "\\fscx60\\fscy60\\t(0,160,\\fscx100\\fscy100)"
@@ -545,6 +554,20 @@ def render(timeline: dict, out_file, log=print, preview: bool = False, output=No
             graph.append(f"{pads}concat=n={len(parts)}:v=1:a=1[vc][ac]")
             video, audio, total = "vc", "ac", sum(lengths)
 
+        # v0.20: pictures, texts and sounds may run LONGER than the main video. The result is then as long as
+        # the longest of them, and the main video is followed by black (like CapCut). A sound with the "until
+        # the end" marker (>= layers.END) does not stretch anything.
+        reach = [o["end"] for o in plan["overlays"]] + [t["end"] for t in plan["texts"]] \
+            + [a["end"] for a in plan["audio"] if a["end"] < layers.END - 1]
+        longest = max([total] + reach)
+        if longest > total + 0.05:
+            graph.append(f"[{video}]tpad=stop_mode=add:stop_duration={longest - total:.3f}:color=black[vpad]")
+            graph.append(f"[{audio}]apad=pad_dur={longest - total:.3f}[apad]")
+            video, audio, total = "vpad", "apad", longest
+        if plan.get("hide_main"):               # main row hidden: keep its length but show / play nothing of it
+            graph.append(f"[{video}]drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[vhid]")
+            graph.append(f"[{audio}]volume=0[ahid]")
+            video, audio = "vhid", "ahid"
         # Layers on top of the joined video: overlays first, then text above everything.
         extra, parts_graph, video, sounds = layers.overlay_graph(
             plan["overlays"], video, width, height, len(parts), total, work,
