@@ -76,17 +76,27 @@
   // texts, sounds and extra videos appear by themselves the moment you add one (see dest below), and empty
   // rows that were only the old pre-made V2 / T1 / A1 are removed. Rows you made yourself stay.
   const AUTO_ROWS = { tx: 'T1', ov: 'V2', snd: 'A1' };
+  const STARTERS = [{ id: 'ov', name: 'V2', kind: 'v', role: 'Overlay' }, { id: 'tx', name: 'T1', kind: 't', role: 'Titles' }, { id: 'snd', name: 'A1', kind: 'a', role: 'Music' }, { id: 'sfx', name: 'A2', kind: 'a', role: 'SFX' }];
+  const starterRows = () => { try { return localStorage.getItem('sf-starter') !== 'one'; } catch (e) { return true; } };   // Window menu: Starter rows
   const END = 14400;                          // 'until the video ends' marker and the longest timeline (4 hours); same as the server
   const MAX_TRACKS = 200;                     // "no limit": 200 rows is far more than a screen can show
   function ensureTracks() {                   // runs on every draw: older drafts and new timelines get their rows here
     if (!Array.isArray(line.tracks)) line.tracks = [];
     if (!trk('main')) line.tracks.push(trackBase('main', 'V1', 0));
     const used = new Set(['t', 'o', 'a'].flatMap(k => line[LIST[k]].map(x => x.track)));
-    line.tracks = line.tracks.filter(t => !(AUTO_ROWS[t.id] === t.name && !used.has(t.id) && t.id !== activeTrack));   // old empty pre-made rows go
+    line.tracks = line.tracks.filter(t => t.keep || !(AUTO_ROWS[t.id] === t.name && !used.has(t.id) && t.id !== activeTrack));   // old empty pre-made rows go
     line.tracks.forEach((t, n) => {
       t.name = String(t.name || t.id).slice(0, 40); t.layer = Number.isFinite(+t.layer) ? +t.layer : n;
       t.volume = Number.isFinite(+t.volume) ? +t.volume : 1; t.locked = !!t.locked; t.hidden = !!t.hidden; t.muted = !!t.muted;
     });
+    const main0 = trk('main');                 // v0.23: a new timeline gets the NovaCut starter rows once (setting: Window > Starter rows)
+    if (!main0.seeded) {
+      main0.seeded = true; main0.role = 'Main video'; main0.kind = 'v';
+      if (!line.overlays.length && !line.texts.length && !line.audio.length && line.tracks.length === 1 && starterRows()) {
+        const rows = STARTERS.map((r, n) => Object.assign(trackBase(r.id, r.name, n < 2 ? 2 + n : 1), { kind: r.kind, role: r.role, keep: true }));
+        line.tracks = [rows[0], rows[1], main0, rows[2], rows[3]];        // V2, T1, V1 (main), A1, A2 - like the NovaCut timeline
+      }
+    }
     const main = trk('main');                  // the main row carries the video's own name until you rename it
     if ((main.name === 'V1' || main.auto) && line.segments.length) { main.name = name(line.segments[0].source).replace(/\.[^.]+$/, '').slice(0, 40) || 'V1'; main.auto = true; }
     for (const k of ['t', 'o', 'a']) for (const item of line[LIST[k]]) {
@@ -118,7 +128,7 @@
     const want = k === 'o' ? 'v' : k, b = at + len;
     const T = trk(activeTrack);
     if (T && T.id !== 'main' && !T.locked && ['', want].includes(rowKind(T)) && rowFree(T, at, b)) return T.id;
-    const same = line.tracks.find(t => t.id !== 'main' && !t.locked && rowKind(t) === want && rowFree(t, at, b));
+    const same = line.tracks.find(t => t.id !== 'main' && !t.locked && (rowKind(t) === want || (rowKind(t) === '' && t.kind === want)) && rowFree(t, at, b));
     if (same) return same.id;
     return newTrack(want === 'v' ? 'v' : want).id;
   }
@@ -127,7 +137,8 @@
   function remember() { undo.push(JSON.stringify(line)); if (undo.length > 100) undo.shift(); redo = []; }
   function changed() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => SF.api('/api/editor', { action: 'save', timeline: line }).catch(() => {}), 600);
+    const sv = $('#eMSave'); if (sv) sv.textContent = 'Saving...';
+    saveTimer = setTimeout(() => SF.api('/api/editor', { action: 'save', timeline: line }).then(() => { if (sv) sv.textContent = 'All changes saved'; }).catch(() => { if (sv) sv.textContent = 'Could not save'; }), 600);
     if (showingResult) { showingResult = false; video.dataset.path = ''; }
     if (sel && !current()) sel = null;
     now = Math.min(now, mainLength());
@@ -320,15 +331,17 @@
     return { html, rows: ends.length };
   }
   const ic = n => SF.icons.svg(n);
+  const kindOf = T => T.id === 'main' ? 'v' : (({ v: 'v', t: 't', a: 'a', mixed: 'v' })[rowKind(T)] || T.kind || 'v');   // icon and colour of a row
   function headHtml(T, h) {
     const main = T.id === 'main', nm = esc(T.name);
     return `<div class="thead${T.hidden ? ' off' : ''}" data-tr="${esc(T.id)}" aria-current="${activeTrack === T.id}" style="height:${h}px" title="${nm}: click to choose this row (new things are added to the chosen row). Double-click the name to rename.">` +
-      `<span class="hgrip" title="Drag up or down to change the order of the rows" aria-hidden="true">${ic('grip-vertical')}</span><span class="tn">${nm}</span>` +
+      `<span class="hgrip" title="Drag up or down to change the order of the rows" aria-hidden="true">${ic('grip-vertical')}</span><span class="tico k-${kindOf(T)}" aria-hidden="true">${ic({ v: 'film', t: 'type', a: 'music' }[kindOf(T)] || 'film')}</span><span class="tn">${nm}${T.role && !main ? `<small>${esc(T.role)}</small>` : ''}</span>` +
       `<button type="button" data-ta="lock" aria-pressed="${T.locked}" aria-label="Lock ${nm}" title="${T.locked ? 'Unlock this track' : 'Lock this track: nothing on it can be moved or cut'}">${ic(T.locked ? 'lock' : 'lock-open')}</button>` +
       (`<button type="button" data-ta="hide" aria-pressed="${T.hidden}" aria-label="Hide ${nm}" title="${T.hidden ? 'Show this track again' : 'Hide this track (it is also left out of the result)'}">${ic(T.hidden ? 'eye-off' : 'eye')}</button>`) +
       `<button type="button" data-ta="mute" aria-pressed="${T.muted}" aria-label="Mute ${nm}" title="${T.muted ? 'Unmute this track' : 'Mute this track'}">${ic(T.muted ? 'volume-x' : 'volume-2')}</button>` +
       `<button type="button" data-ta="menu" aria-label="More for ${nm}" title="Rename, move, volume, delete">${ic('ellipsis')}</button></div>`;
   }
+  { const on = $('#eSafeOn'); if (on) on.addEventListener('change', () => { $('#eStage').dataset.safe = on.checked ? '1' : ''; }); }   // safe margins guide (preview only, never exported)
   function draw() {
     const width = Math.max(scroller.clientWidth - 2, (total() + 5) * pps);
     const every = [0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600].find(s => s * pps >= 60) || 7200;
@@ -343,11 +356,13 @@
       if (T.id === 'main') html = layout().map((o, i) => bar('v', i, o.at, o.at + o.len, (o.s.freeze ? '❄ ' : '') + name(o.s.source), o.s.disabled ? ' off' : '')).join('');
       else { const r = laneItems(T); html = r.html; n = r.rows; }
       const h = Math.max(1, n) * 30 + 4;
-      rows.push(`<div class="track${T.locked ? ' locked' : ''}${T.hidden ? ' hid' : ''}" data-tr="${esc(T.id)}" style="height:${h}px">${html}</div>`);
+      rows.push(`<div class="track k-${kindOf(T)}${T.locked ? ' locked' : ''}${T.hidden ? ' hid' : ''}" data-tr="${esc(T.id)}" style="height:${h}px">${html}</div>`);
       heads.push(headHtml(T, h));
     });
     tracks.innerHTML = `<div class="ruler">${ruler}</div>${mark}` + rows.join('') + '<div class="playhead"></div>';
     $('#eHeads').innerHTML = '<div class="thspace"></div>' + heads.join('');
+    { const set = (id, t) => { const el = $(id); if (el) el.textContent = t; };
+      set('#eMInfo', `${line.aspect} · ${line.resolution || 1080}p · ${line.fps || 30} fps`); }
     $('#eTotal').textContent = line.segments.length ? `${round(mainLength())} s` : 'The timeline is empty. Add a video.';
     $('#eAspect').value = line.aspect; $('#eFit').value = line.fit; $('#eBar').value = line.bar_color || 'black'; $('#eBarBox').hidden = line.fit !== 'bars'; $('#eTrans').value = line.transition.type; $('#eTransSec').value = line.transition.seconds;
     $('#eRes').value = line.resolution; $('#eFps').value = line.fps;
@@ -841,7 +856,7 @@
     if (where === 'chosen') at = Math.max(0, line.tracks.findIndex(t => t.id === activeTrack));      // the "Add track" button: above the chosen row
     else if (kind === 'a') at = line.tracks.length;                                                  // sounds go to the bottom, under the main video
     else at = 0;                                                                                      // pictures / texts / videos: newest on top
-    line.tracks.splice(at, 0, T);
+    T.kind = kind; line.tracks.splice(at, 0, T);
     return T;
   }
   function addTrack(kind) {

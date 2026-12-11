@@ -793,6 +793,33 @@
   .libgrid::-webkit-scrollbar { height: 6px; } .libgrid::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 3px; }
   .libwrap { display: flex; align-items: center; gap: 2px; } .libwrap .libgrid { flex: 1; min-width: 0; }
   .libarrow { height: 54px; width: 22px; padding: 0; font-size: 22px; line-height: 1; }
+
+  /* ===== v0.23 NovaCut look for the editor: coloured clips, row icons, monitor header and footer ===== */
+  .tlheads { flex-basis: 168px; }
+  .thead .tico { flex: none; width: 20px; height: 20px; border-radius: 5px; display: inline-grid; place-items: center; background: color-mix(in srgb, var(--ink) 9%, transparent); margin: 0 4px 0 2px; }
+  .thead .tico svg.i { width: 12px; height: 12px; }
+  .thead .tico.k-v { color: #8fb6ee; } .thead .tico.k-t { color: #e8bd80; } .thead .tico.k-a { color: #d6a2ed; }
+  .thead .tn small { display: block; font-weight: 400; font-size: 9px; color: var(--muted); line-height: 1.1; }
+  .item[data-k="v"] { background: linear-gradient(100deg, #385a83, #4b6e9e); border-color: #648dbd; color: #eaf2ff; }
+  .item[data-k="o"] { background: linear-gradient(100deg, #315e53, #438e77); border-color: #67b69b; color: #eafff6; }
+  .item[data-k="t"] { background: linear-gradient(100deg, #806044, #a47c4b); border-color: #d0a16b; color: #fff4e4; }
+  .item[data-k="a"] { background: linear-gradient(100deg, #6d4b89, #9866a7); border-color: #ad82c6; color: #f8eaff; }
+  .item { box-shadow: none !important; text-shadow: none; }
+  .item.sel { border: 2px solid #f2c230; }
+  .item .film { opacity: .45; }
+  .playhead { background: #ff858e; box-shadow: 0 0 8px #ff858e; width: 1px; }
+  .mhead, .mfoot { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--muted); min-height: 28px; flex-wrap: wrap; }
+  .mhead b { color: var(--ink); letter-spacing: .04em; font-size: 11px; }
+  .mhead .sp { flex: 1; }
+  .mfoot { border-top: 1px solid var(--rule); padding-top: 4px; }
+  .mfoot label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  #eSafe { position: absolute; inset: 0; pointer-events: none; display: none; z-index: 5; }
+  .estage[data-safe="1"] #eSafe { display: block; }
+  #eSafe i { position: absolute; border: 1px dashed rgba(255,255,255,.6); }
+  #eSafe i:nth-child(1) { inset: 5%; } #eSafe i:nth-child(2) { inset: 10%; border-color: rgba(115,216,165,.7); }
+  #eSafe b { position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px dashed rgba(255,255,255,.35); }
+  #abExport { background: linear-gradient(135deg, #8d78f6, #6b61d8); border-color: #9c8aff; color: #fff; }
+  .eside > #eInspector h2 { font-size: 11px; letter-spacing: .06em; text-transform: none; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
   .ebar.dpanel[data-psize="n"], .ebar.dpanel[data-psize="f"] { max-height: none; overflow: visible; }
 </style>
 </head>
@@ -802,7 +829,8 @@
   <div class="wb-drag pywebview-drag-region" id="wbDrag" title="Drag to move the window. Double click to maximise."></div>
   <div class="wb-btns">
     <button type="button" id="wbMin" aria-label="Minimise" title="Minimise"><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button>
-    <button type="button" id="wbMax" aria-label="Maximise or restore" title="Maximise / restore"><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9"/></svg></button>
+    <button type="button" id="wbFrame" aria-label="Switch to a window with a normal title bar" title="Switch to a normal window with a Windows title bar"><svg viewBox="0 0 12 12"><rect x="1.5" y="2.5" width="9" height="7"/><path d="M1.5 4.5h9"/></svg></button>
+    <button type="button" id="wbMax" aria-label="Maximise or restore (the taskbar stays visible)" title="Maximise / restore (the Windows taskbar stays visible)"><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9"/></svg></button>
     <button type="button" id="wbClose" class="wb-x" aria-label="Close ShortsForge" title="Close"><svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
   </div>
 </div>
@@ -1042,8 +1070,9 @@
       </div>
       <div class="emain">
         <div class="eleft">
+          <div class="mhead" id="eMHead"><b>PROGRAM MONITOR</b><span id="eMSeq">Sequence 01</span><span class="sp"></span><span id="eMFit">Fit</span></div>
           <div class="stages" id="eStages">
-            <div class="estage" id="eStage" tabindex="0" aria-label="Preview. Click to play or pause. Arrow keys jump, Up and Down change the volume."><video id="eVideo" preload="auto" playsinline></video><div id="eLayers"></div><div class="pflash" id="ePFlash" aria-hidden="true"></div><div class="fno" id="eFNo" hidden></div></div>
+            <div class="estage" id="eStage" tabindex="0" aria-label="Preview. Click to play or pause. Arrow keys jump, Up and Down change the volume."><video id="eVideo" preload="auto" playsinline></video><div id="eLayers"></div><div class="pflash" id="ePFlash" aria-hidden="true"></div><div class="fno" id="eFNo" hidden></div><div id="eSafe" aria-hidden="true"><i></i><i></i><b></b></div></div>
             <div class="estage2" id="eStage2Box" hidden><canvas id="eStage2" aria-label="Preview of the second output"></canvas><span class="hint" id="eStage2Label" style="margin:0"></span></div>
           </div>
           <div class="framebar" id="eFrameBar" hidden role="group" aria-label="Frame by frame">
@@ -1072,6 +1101,7 @@
             <input type="range" id="eVol" class="vol" min="0" max="1" step="0.05" value="1" aria-label="Volume">
             <button type="button" id="eFull" class="quiet ico" data-icon="maximize" data-tip="Full screen preview" data-key="Ctrl+Shift+F">Full screen</button>
           </div>
+          <div class="mfoot" id="eMFoot"><span id="eMInfo">Sequence · 30 fps</span><label><input type="checkbox" id="eSafeOn"> Safe margins and centre guide</label><span class="sp" style="flex:1"></span><span id="eMSave" role="status">All changes saved</span></div>
         </div>
         <div class="eside stack">
           <div id="eInspector" class="stack"></div>
@@ -1569,10 +1599,18 @@
   // WHY: the normal Windows title bar is gone, so these three buttons and the drag strip replace it.
   // HOW: each button tells the server, and the server asks the window (desktop.py window_ctl).
   (function winbar() {
-    const send = action => { api('/api/window', { action }).catch(() => {}); };
-    const m = $('#wbMin'), x = $('#wbMax'), c = $('#wbClose'); if (!m) return;
+    // v0.23: two buttons. Maximise fills the screen but leaves the Windows taskbar visible. The frame button
+    // switches between BORDERLESS (our own thin strip) and WINDOWED (the normal Windows title bar).
+    const send = action => api('/api/window', { action }).then(r => { if (r && r.frame) showFrame(r.frame); if (r && r.ok === false && r.why === 'restart') toast('Close and open ShortsForge again to change the window frame.'); return r; }).catch(() => {});
+    const showFrame = mode => {            // our strip is only needed while Windows is not drawing its own title bar
+      if (mode === 'system') delete document.documentElement.dataset.frameless; else document.documentElement.dataset.frameless = '1';
+      store.set('sf-frame', mode);
+    };
+    window.SF = Object.assign(window.SF || {}, { windowAction: send });
+    const m = $('#wbMin'), x = $('#wbMax'), c = $('#wbClose'), f = $('#wbFrame'); if (!m) return;
     m.addEventListener('click', () => send('min'));
     x.addEventListener('click', () => send('max'));
+    f.addEventListener('click', () => send('frame'));
     c.addEventListener('click', () => send('close'));
     $('#wbDrag').addEventListener('dblclick', () => send('max'));
   })();
@@ -1602,7 +1640,7 @@
         ['Linkage on / off', edit('#eLink')], ['Track magnet on / off', edit('#eMagnet')]],
       Sequence: [['New timeline in this sequence', edit('#eTlNew')], ['New sequence...', () => { setView('editor'); setTimeout(() => { const b = $('#eSeqNew'); if (b) b.click(); }, 150); }], ['Clear the timeline', edit('#eNew')]],
       Effects: [['Looks', lib('looks')], ['Text', lib('text')], ['Stickers', lib('stickers')], ['Filters', lib('filters')], ['Effects', lib('effects')], ['Transitions', lib('transitions')], ['Media', lib('media')]],
-      Window: [['Show all panels', () => { setView('editor'); setTimeout(() => { const b = $('#ePanelShow'); if (b) { b.value = 'd:default'; b.dispatchEvent(new Event('change')); } }, 150); }], ['Slim sidebar (icons only)', () => { store.set('sf-rail', document.documentElement.dataset.rail === 'icons' ? 'labels' : 'icons'); applyAppearance(); }],
+      Window: [['Maximise / restore (taskbar stays visible)', () => SF.windowAction('max')], ['Borderless <-> normal title bar', () => SF.windowAction('frame')], ['Starter rows: NovaCut set / one row only', () => { const one = store.get('sf-starter') !== 'one'; store.set('sf-starter', one ? 'one' : 'set'); toast(one ? 'New timelines will start with one row.' : 'New timelines will start with V2, T1, V1, A1 and A2.'); }], '-', ['Show all panels', () => { setView('editor'); setTimeout(() => { const b = $('#ePanelShow'); if (b) { b.value = 'd:default'; b.dispatchEvent(new Event('change')); } }, 150); }], ['Slim sidebar (icons only)', () => { store.set('sf-rail', document.documentElement.dataset.rail === 'icons' ? 'labels' : 'icons'); applyAppearance(); }],
         ['Show / hide top bar (Ctrl+Shift+M)', () => toggleBar()]],
       Help: [['Keyboard shortcuts', edit('#eKeysHelp')], ['Ask Forge', () => setView('ask')], ['Teach Forge', () => setView('teach')]],
     };

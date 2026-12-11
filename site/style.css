@@ -1,0 +1,20 @@
+/* style.css - the look of the site. WHY: plain, fast, readable. HOW TO IMPROVE: add a dark/light toggle. */
+:root { --bg: #ffffff; --ink: #1b2130; --muted: #4a5368; --link: #3b2fc9; --rule: #d6dae6; --panel: #f4f5fa; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0e121a; --ink: #eaeef7; --muted: #b3bccd; --link: #a99cff; --rule: #2b3445; --panel: #151b27; } }
+* { box-sizing: border-box; }
+html { font-size: 112.5%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; line-height: 1.6; }
+a { color: var(--link); text-underline-offset: 3px; }
+a:focus-visible, main:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+.skip { position: absolute; left: -999px; top: 0; background: var(--ink); color: var(--bg); padding: .6rem 1rem; z-index: 10; }
+.skip:focus { left: 0; }
+header { border-bottom: 1px solid var(--rule); background: var(--panel); }
+.bar { max-width: 62rem; margin: 0 auto; padding: .6rem 1rem; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; color: var(--ink); text-decoration: none; }
+nav ul { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; margin: 0; padding: 0; }
+nav a { color: var(--ink); padding: .35rem .1rem; display: inline-block; min-height: 24px; }
+nav a[aria-current="page"] { font-weight: 700; text-decoration: underline; }
+main { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+h1 { font-size: 1.8rem; line-height: 1.25; } h2 { font-size: 1.2rem; margin-top: 2rem; }
+footer { border-top: 1px solid var(--rule); color: var(--muted); max-width: 62rem; margin: 0 auto; padding: 1rem; font-size: .85rem; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }

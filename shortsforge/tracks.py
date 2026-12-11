@@ -54,7 +54,10 @@ def clean_tracks(raw) -> list:
         out.append({"id": ident, "name": str(item.get("name") or ident).strip()[:40] or ident,
                     "locked": bool(item.get("locked")), "hidden": bool(item.get("hidden")),
                     "muted": bool(item.get("muted")), "volume": _volume(item.get("volume")),
-                    "layer": layer if layer == layer else float(position)})
+                    "layer": layer if layer == layer else float(position),
+                    # v0.23: what a starter row is for (v/t/a), its short role name, and flags that keep it
+                    **{key: item[key] for key in ("kind", "role") if isinstance(item.get(key), str) and item[key][:20]},
+                    **({"keep": True} if item.get("keep") else {}), **({"seeded": True} if item.get("seeded") else {})})
     return out
 
 

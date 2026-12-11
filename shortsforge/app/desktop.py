@@ -205,20 +205,14 @@ def main(argv=None) -> int:
             window = webview.create_window("ShortsForge", url, width=1280, height=840,
                                            min_size=(980, 640), frameless=borderless,
                                            easy_drag=False)
-            big = {"on": False}
+            # v0.23: two clear window modes (see winmodes.py). "max" fills the screen but keeps the Windows
+            # taskbar visible; "frame" switches between the borderless look and a normal title bar.
+            from . import winmodes
+            modes = winmodes.make_controller(window, framed=not borderless)
 
             def window_ctl(action):
-                """minimise / maximise / close, called by the page (POST /api/window)."""
-                if action == "min":
-                    window.minimize()
-                elif action == "max":                 # one button: maximise, press again to restore
-                    if big["on"]:
-                        window.restore()
-                    else:
-                        window.maximize()
-                    big["on"] = not big["on"]
-                elif action == "close":
-                    window.destroy()
+                """minimise / maximise / frame / close, called by the page (POST /api/window)."""
+                return modes.run(action)
             state.window_ctl = window_ctl
 
             def pick(kind):

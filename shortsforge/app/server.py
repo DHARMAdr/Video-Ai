@@ -1101,8 +1101,8 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                     return
                 if state.window_ctl is None:
                     return self._json({"ok": False, "why": "This is not the app window."})
-                state.window_ctl(str(payload.get("action", "")))
-                return self._json({"ok": True})
+                result = state.window_ctl(str(payload.get("action", "")))
+                return self._json(dict(result if isinstance(result, dict) else {}, ok=True) if not (isinstance(result, dict) and result.get("ok") is False) else result)
             if route == "/api/settings":
                 if not self._local_only():
                     return
