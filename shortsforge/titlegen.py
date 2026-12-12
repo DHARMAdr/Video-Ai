@@ -94,6 +94,20 @@ def make_post(entry: dict, project_number: int, shot_number: int, project_name: 
             "variant": int(variant)}
 
 
+def export_title(seed: str = "", number: int = 1) -> str:
+    """A random game-style title for an editor export (v0.24), for when you leave the title empty.
+
+    WHY: the editor export used to be named "Edit 7". A catchy game title is more useful when you upload it.
+    HOW: the same word banks as the clip titles (OPENERS + kill words + ENDINGS). With no seed the pick is random
+    each time; with a seed (for tests) it is repeatable.
+    HOW TO IMPROVE: pick words from the game found in the video's name, or let the AI polish it.
+    """
+    import random
+    seed = str(seed or random.random())
+    count = 1 + int.from_bytes(hashlib.sha256((seed + "|count").encode()).digest()[:2], "big") % 5
+    return f"{_pick(seed, OPENERS, 'open')} {_pick(seed, BY_COUNT[count], 'kill')} - {_pick(seed, ENDINGS, 'end')}"[:90]
+
+
 def project_number(out_dir, name: str) -> int:
     """The position of a project among the project folders (oldest = 1). Stable once made."""
     from pathlib import Path

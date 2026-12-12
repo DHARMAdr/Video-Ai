@@ -217,12 +217,56 @@ def _scene_request(low: str) -> bool:
                           r"(?:ace|triple kill|double kill|quadra kill)s?|my (?:kills|deaths))\b", low))
 
 
+_PANELS = {"preview": "Preview", "settings": "Settings", "inspector": "Settings", "library": "Library", "edit tools": "Edit tools",
+           "tools": "Edit tools", "timelines": "Timelines", "sequences": "Sequences", "timeline": "Timeline", "header": "Header"}
+
+
+def _panel_request(low: str):
+    """{"intent": "panel", "name": "Library", "op": "small"} for a layout command, else None.
+
+    HOW: needs a panel word AND the word "panel" or a size/place word, so "cut the timeline" is not caught.
+    HOW TO IMPROVE: add "move the library to the left" and "make the preview 600 pixels wide".
+    """
+    if not re.search(r"\bpanels?\b|\b(?:small|smaller|big|bigger|large|larger|normal|default|upright|vertical|horizontal|minimi[sz]e|maxim[iz]e|close|hide|open|show|restore|reset)\b", low):
+        return None
+    if re.search(r"\b(?:clip|shot|kill|video|project|export|render|cut|trim|split|delete|remove|add)\b", low) and not re.search(r"\bpanel", low):
+        return None
+    name = next((v for k, v in sorted(_PANELS.items(), key=lambda kv: -len(kv[0])) if re.search(rf"\b{re.escape(k)}\b", low)), None)
+    if not name:
+        return None
+    op = None
+    if re.search(r"\b(?:small|smaller|shrink|minimi[sz]e|tiny|titles only)\b", low):
+        op = "small"
+    elif re.search(r"\b(?:big|bigger|large|larger|enlarge|maxim[iz]e|grow|full)\b", low):
+        op = "big"
+    elif re.search(r"\b(?:normal|default|restore|reset|original)\b", low):
+        op = "normal"
+    elif re.search(r"\b(?:close|hide)\b", low):
+        op = "close"
+    elif re.search(r"\b(?:open|show|bring back)\b", low):
+        op = "open"
+    elif re.search(r"\b(?:upright|vertical|standing)\b", low):
+        op = "vertical"
+    elif re.search(r"\bhorizontal|lying|flat\b", low):
+        op = "horizontal"
+    if not op or (name == "Header" and op in ("close",)):
+        return None
+    return {"intent": "panel", "name": name, "op": op}
+
+
 def parse(text: str):
     """Turn a message into an intent dict, or None if it is not a command we know."""
     raw = " ".join(str(text or "").split())
     low = raw.lower().strip(" .!?")
     if not low:
         return None
+
+    # ----- v0.24: panel layout ("make the library small", "close the timelines panel", "put the settings upright") -----
+    # WHY: Forge could not resize a panel. Panels live in the browser page, so this only returns a small instruction
+    #      ({"do": "panel"}) that the page carries out with its own layout code. No code is rewritten.
+    panel = _panel_request(low)
+    if panel:
+        return panel
 
     # ----- the internet and upload texts need the AI, not the offline commands -----
     if re.search(r"\b(?:web|internet|online|google|wikipedia)\b", low) and \
@@ -474,6 +518,13 @@ def execute(intent: dict, toolbox, memory):
         return result
 
     kind = intent["intent"]
+
+    if kind == "panel":
+        toolbox.ui.append({"do": "panel", "name": intent["name"], "op": intent["op"]})
+        words = {"small": "small (titles only)", "big": "big", "normal": "normal size", "close": "closed", "open": "open",
+                 "vertical": "upright", "horizontal": "lying flat"}
+        actions.append("Changed the layout")
+        return f"Done: the {intent['name']} panel is now {words[intent['op']]}. (Layout only; nothing in your project changed.)", actions
 
     if kind == "help":
         return HELP_TEXT, actions

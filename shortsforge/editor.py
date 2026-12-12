@@ -564,10 +564,17 @@ def render(timeline: dict, out_file, log=print, preview: bool = False, output=No
             graph.append(f"[{video}]tpad=stop_mode=add:stop_duration={longest - total:.3f}:color=black[vpad]")
             graph.append(f"[{audio}]apad=pad_dur={longest - total:.3f}[apad]")
             video, audio, total = "vpad", "apad", longest
-        if plan.get("hide_main"):               # main row hidden: keep its length but show / play nothing of it
+        if plan.get("hide_main"):               # main row hidden: show / play nothing of it
             graph.append(f"[{video}]drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[vhid]")
             graph.append(f"[{audio}]volume=0[ahid]")
             video, audio = "vhid", "ahid"
+            # v0.24: ...and stop where the last VISIBLE picture, text or sound ends, instead of rendering
+            # the rest of the hidden video as empty black.
+            if reach and max(reach) > 0.2 and max(reach) < total - 0.05:
+                stop = max(reach)
+                graph.append(f"[{video}]trim=end={stop:.3f},setpts=PTS-STARTPTS[vend]")
+                graph.append(f"[{audio}]atrim=end={stop:.3f},asetpts=PTS-STARTPTS[aend]")
+                video, audio, total = "vend", "aend", stop
         # Layers on top of the joined video: overlays first, then text above everything.
         extra, parts_graph, video, sounds = layers.overlay_graph(
             plan["overlays"], video, width, height, len(parts), total, work,

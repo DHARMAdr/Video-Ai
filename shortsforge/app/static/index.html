@@ -122,12 +122,25 @@
   #eLayers > * { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; cursor: move; touch-action: none; }
   #eLayers .etext { white-space: pre; font: bold 4cqh Arial, sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
   #eLayers .sel { outline: 2px dashed #f2c230; }
+  /* v0.24: the resize corners and the turn knob (these had no style before, so they were invisible and could not be grabbed).
+     The big invisible ::after circle is the touch target, so a finger can grab a small dot. */
+  #eHandles { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
+  #eHandles .sframe { position: absolute; outline: 2px solid #f2c230; pointer-events: none; }
+  #eHandles .hdl { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; border: 2px solid #f2c230; box-shadow: 0 1px 4px rgba(0,0,0,.6); pointer-events: auto; touch-action: none; cursor: nwse-resize; }
+  #eHandles .hdl::after { content: ""; position: absolute; inset: -10px; border-radius: 50%; }
+  #eHandles .hdl.rt { background: #f2c230; border-color: #fff; cursor: grab; }
+  #eHandles .hdl:hover { transform: scale(1.25); }
   .tl { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }
   #eTracks { position: relative; min-width: 100%; }
   .ruler { position: relative; height: 22px; border-bottom: 1px solid var(--rule); cursor: pointer; font-size: 11px; color: var(--muted); touch-action: none; }
   .ruler span { position: absolute; top: 3px; border-left: 1px solid var(--rule); padding-left: 3px; }
   /* v0.19: track rows. The heads (name, lock, eye, speaker) sit in their own column; both columns scroll up and down together. */
-  .tlwrap { display: flex; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); max-height: 320px; min-height: 120px; overflow-y: auto; overflow-x: hidden; resize: vertical; }
+  .tlwrap { display: flex; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); max-height: none; min-height: 120px; overflow-y: visible; overflow-x: hidden; resize: none; -webkit-user-select: none; user-select: none; }   /* v0.24: the panel grows with its rows, no inner scrolling */
+  .newzone { display: none; align-items: center; justify-content: center; border: 2px dashed color-mix(in srgb, var(--accent, #8d78f6) 70%, transparent); border-radius: 4px; margin: 2px 0; color: var(--muted); font-size: 11px; box-sizing: border-box; }
+  .tlwrap.dragging .newzone { display: flex; }
+  .newzone.drop { background: color-mix(in srgb, var(--accent, #8d78f6) 18%, transparent); }
+  .endmark { position: absolute; top: 23px; bottom: 0; width: 0; border-left: 2px dashed #ffb36a; z-index: 3; pointer-events: none; }
+  .endmark span { position: absolute; top: 2px; left: 4px; background: #ffb36a; color: #1b1100; font-size: 9px; padding: 1px 5px; border-radius: 3px; white-space: nowrap; }
   .tlwrap > .tl { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 0; max-height: none; background: transparent; overflow-x: auto; overflow-y: hidden; align-self: flex-start; }
   .tlheads { flex: 0 0 132px; background: var(--panel); border-right: 1px solid var(--rule); z-index: 2; }
   .thspace { height: 23px; box-sizing: border-box; border-bottom: 1px solid var(--rule); }
@@ -156,6 +169,7 @@
   .tmenu hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; }
   .tmenu svg.i { width: 14px; height: 14px; }
   /* v0.19: icon size setting (Settings > Look > Icon size). Small is the default and matches CapCut. */
+  .quickadd { display: inline-flex; gap: 2px; }
   html[data-icons="small"] button.ico { width: 28px; min-width: 28px; height: 28px; }
   html[data-icons="small"] button.ico svg.i { width: 15px; height: 15px; }
   html[data-icons="small"] .etools, html[data-icons="small"] .ebar, html[data-icons="small"] .pbar, html[data-icons="small"] .seqbar { gap: 3px; }
@@ -363,7 +377,12 @@
   @media (prefers-reduced-motion: reduce) { .mic[aria-pressed="true"] { animation: none; } }
   /* collapsed: only the microphone and the arrow that brings the bar back */
   .dock.mini { left: auto; right: 14px; max-width: none; width: auto; }
-  .dock.mini form { padding: 4px; border-radius: 28px; }
+  .dock.mini, .dock.mini form { background: none !important; border: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .dock.mini form { padding: 0; gap: 6px; align-items: center; }
+  /* v0.24: folded bar = a floating, borderless, 3D round mic with a small arrow beside it */
+  .dock.mini .mic { width: 46px; min-width: 46px; height: 46px; border: 0 !important; border-radius: 50%; color: #fff; background: radial-gradient(circle at 32% 28%, #7fb8ff, #2a6fd6 62%, #1b4a9a) !important; box-shadow: 0 6px 0 rgba(10,40,100,.55), 0 12px 22px rgba(0,0,0,.5), 0 2px 3px rgba(255,255,255,.5) inset; }
+  .dock.mini .mic:active { transform: translateY(4px); box-shadow: 0 2px 0 rgba(10,40,100,.55), 0 4px 8px rgba(0,0,0,.5); }
+  .dock.mini .dockfold, .dock.mini #dockFold { background: none !important; border: 0 !important; box-shadow: none !important; padding: 2px; min-width: 0; opacity: .8; }
   .dock.mini #dockInput, .dock.mini form .primary { display: none; }
   .dock.mini .reply, .dock.mini .hist { display: none; }
   .composer.mini textarea, .composer.mini .primary { display: none; }
@@ -382,6 +401,27 @@
   .dropveil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--bench) 88%, transparent);
               border: 3px dashed var(--leader); font-size: 22px; font-weight: 700; text-align: center; padding: 20px; }
   .notes { margin: 0; padding-left: 18px; font-size: 14px; } .notes:empty::after { content: "Nothing yet."; color: var(--muted); margin-left: -18px; }
+  /* v0.24: small policy links at the bottom of Settings and the small window they open */
+  .packsec { display: grid; gap: 8px; margin: 10px 0 14px; padding: 4px 0; }
+  .packsec .pack { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--rule); }
+  .packsec .pack b { word-break: break-all; }
+  .packsec .packitems { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); }
+  .packsec details > pre { white-space: pre-wrap; font-size: 11px; max-height: 120px; overflow: auto; }
+  .legalrow { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; padding-top: 6px; }
+  .legalrow button { background: none !important; border: 0 !important; box-shadow: none !important; padding: 2px 0; min-height: 0; font-size: 12px; color: var(--muted); text-decoration: underline; cursor: pointer; }
+  .legalrow button:hover { color: var(--ink); }
+  dialog#legalDlg { width: min(520px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; padding: 16px 20px; font-size: 13px; line-height: 1.5; }
+  dialog#legalDlg h1 { font-size: 18px; margin: 0 0 8px; } dialog#legalDlg h2 { font-size: 14px; margin: 14px 0 4px; }
+  /* v0.24 Yes / No question: floats in the middle, no bar, no border, soft 3D buttons */
+  .askback { position: fixed; inset: 0; z-index: 99999; display: grid; place-items: center; background: rgba(0, 0, 0, .35); }
+  .askbox { max-width: min(420px, calc(100vw - 32px)); padding: 22px 24px 18px; border-radius: 18px; border: 0; background: var(--panel); color: var(--ink); box-shadow: 0 24px 60px rgba(0,0,0,.55), 0 2px 0 rgba(255,255,255,.08) inset; text-align: center; }
+  .askbox p { margin: 0 0 16px; font-size: 15px; line-height: 1.4; white-space: pre-line; }
+  .askbtns { display: flex; gap: 12px; justify-content: center; }
+  .askbtns button { min-width: 96px; padding: 9px 20px; border: 0 !important; border-radius: 14px; font-weight: 700; font-size: 14px; cursor: pointer; color: #fff; box-shadow: 0 5px 0 rgba(0,0,0,.35), 0 10px 18px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.35) inset; transition: transform .08s, box-shadow .08s; }
+  .askbtns button:active { transform: translateY(4px); box-shadow: 0 1px 0 rgba(0,0,0,.35), 0 2px 6px rgba(0,0,0,.35); }
+  .askbtns .askyes { background: linear-gradient(180deg, #4ea1ff, #2a6fd6) !important; }
+  .askbtns .askno { background: linear-gradient(180deg, #7b8394, #566074) !important; }
+  .askbtns button:focus-visible { outline: 3px solid #f2c230; outline-offset: 2px; }
   /* ---------- settings dialog ---------- */
   dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; color: var(--ink); background: var(--panel); border: 1px solid var(--ink); border-radius: 8px; }
   dialog::backdrop { background: rgba(0, 0, 0, .5); }
@@ -404,8 +444,22 @@
   .seqbar { align-items: center; gap: 6px; margin: 6px 0; }
   /* movable panels: a grip to drag, a corner to resize, a cross to close; the lock tick freezes them */
   .dpanel { position: relative; }
-  .dpanel > .pgrip { position: absolute; top: 2px; right: 2px; z-index: 5; display: none; gap: 2px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 1px 3px; font-size: 12px; }
-  .dpanel:hover > .pgrip, .dpanel:focus-within > .pgrip { display: flex; }
+  /* v0.24: no pop-up box and no title. Small borderless icons sit at the END of the panel (bottom right; in a standing panel they run down the right edge).
+     They show while the pointer is over the panel or while it is being dragged, and never when panels are locked. */
+  .dpanel > .pgrip { position: absolute; right: 3px; bottom: 3px; z-index: 5; display: none; gap: 1px; background: none; border: 0; box-shadow: none; padding: 0; font-size: 12px; align-items: center; opacity: .85; }
+  .dpanel.vert > .pgrip { flex-direction: column; top: auto; }
+  .dpanel:hover > .pgrip, .dpanel:focus-within > .pgrip, .dpanel.dragging > .pgrip { display: flex; }
+  .dpanel.dragging { outline: 2px dashed var(--leader, #f2c230); outline-offset: -2px; z-index: 6; }
+  .pgrip .pname { display: none; }
+  .pgrip button, .pgrip .drag { background: none !important; border: 0 !important; box-shadow: none !important; color: var(--muted); width: 18px; min-width: 18px; height: 18px; padding: 0; line-height: 18px; text-align: center; border-radius: 4px; }
+  .pgrip button:hover, .pgrip .drag:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent) !important; }
+  /* v0.24: the tab strips squeeze themselves (see autoFit in editor.js): 0 = normal, 1 = tight, 2 = icons only. */
+  .libtabs[data-fit="1"] button, .seqtabs[data-fit="1"] button { padding-left: 6px; padding-right: 6px; font-size: 11px; gap: 3px; }
+  .libtabs[data-fit="1"], .seqtabs[data-fit="1"] { gap: 3px; }
+  .libtabs[data-fit="2"] button, .seqtabs[data-fit="2"] button { font-size: 0; padding-left: 7px; padding-right: 7px; gap: 0; }
+  .libtabs[data-fit="2"] button svg.i, .seqtabs[data-fit="2"] button svg.i { width: 16px; height: 16px; }
+  .dpanel[data-psize="m"] .libtabs, .dpanel[data-psize="m"] .seqtabs { flex-wrap: nowrap; }
+  .mhead, .mfoot { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pgrip .drag { cursor: grab; user-select: none; touch-action: none; padding: 0 4px; }
   .pgrip button { padding: 0 5px; min-height: 0; line-height: 1.3; }
   .dpanel.moved { z-index: 4; box-shadow: 0 6px 18px rgba(0,0,0,.25); background: var(--bg); }
@@ -742,6 +796,18 @@
 
   /* Inspector groups (Transform / Compositing / Video effects / Clip properties) */
   .eside > #eInspector > h2 { font-size: 15px; margin: 0 0 6px; }
+  /* v0.24: fixed, borderless tabs on top of the Settings panel (like CapCut). Only the chosen tab's controls show. */
+  .itabs { display: flex; flex-wrap: wrap; gap: 2px 14px; border: 0; padding: 0 0 4px; }
+  .itabs button { background: none !important; border: 0 !important; box-shadow: none !important; border-radius: 0; padding: 4px 0; min-height: 0; color: var(--muted); font-size: 13px; font-weight: 600; border-bottom: 2px solid transparent !important; cursor: pointer; }
+  .itabs button:hover { color: var(--ink); }
+  .itabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--leader, #f2c230) !important; }
+  .eside .isec { display: none; }
+  .eside[data-tab="transform"] .isec[data-tab="transform"], .eside[data-tab="compose"] .isec[data-tab="compose"], .eside[data-tab="effects"] .isec[data-tab="effects"],
+  .eside[data-tab="props"] .isec[data-tab="props"], .eside[data-tab="audio"] .isec[data-tab="audio"], .eside[data-tab="speed"] .isec[data-tab="speed"],
+  .eside[data-tab="whole"] .isec[data-tab="whole"] { display: grid; }
+  .eside .isec { gap: 8px; }
+  .eside, .dpanel.eside[data-psize] { overflow: visible !important; max-height: none !important; }
+  .eside .isec > .grid4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   details.isec { border: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); border-radius: var(--r-sm, 8px); padding: 2px 10px 8px; }
   details.isec > summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 7px 0; color: var(--muted); }
   details.isec[open] > summary { color: var(--ink); }
@@ -1104,9 +1170,9 @@
           <div class="mfoot" id="eMFoot"><span id="eMInfo">Sequence · 30 fps</span><label><input type="checkbox" id="eSafeOn"> Safe margins and centre guide</label><span class="sp" style="flex:1"></span><span id="eMSave" role="status">All changes saved</span></div>
         </div>
         <div class="eside stack">
+          <div id="eTabs" class="itabs" role="tablist" aria-label="Settings tabs"></div>
           <div id="eInspector" class="stack"></div>
-          <details class="stack">
-            <summary>Whole video and export</summary>
+          <div class="stack isec" data-tab="whole" id="eWhole">
             <label class="field"><span>Shape</span><select id="eAspect"></select></label>
             <label class="field"><span>How the picture fits</span><select id="eFit"><option value="crop">Fill and crop</option><option value="blur">Whole picture, blurred background</option><option value="bars">Whole picture, solid bars</option></select></label>
             <label class="field" id="eBarBox"><span>Top and bottom colour</span><select id="eBar"><option value="black">Black</option><option value="darkgray">Dark gray</option><option value="gray">Gray</option><option value="white">White</option></select></label>
@@ -1121,10 +1187,10 @@
             <label class="field"><span>Frames per second</span><select id="eFps"><option value="24">24</option><option value="25">25</option><option value="30">30</option><option value="50">50</option><option value="60">60</option></select></label>
             <label class="field"><span>Background music volume</span><input id="eMusicVol" type="number" min="0" max="2" step="0.05"></label>
             <div class="wrap"><button type="button" id="eMusic">Choose background music</button><button type="button" class="quiet" id="eNoMusic">Remove</button><span id="eMusicName" class="hint" style="margin:0"></span></div>
-          </details>
-          <label class="field"><span>Title (optional)</span><input type="text" id="eTitle"></label>
+          <label class="field"><span>Title (leave empty for a random game title)</span><input type="text" id="eTitle"></label>
           <div class="wrap"><button type="button" id="ePreview" data-icon="eye" data-tip="A half-size draft just for checking. The Export button makes the full-quality video.">Draft preview (half size)</button><button type="button" class="primary" id="eExport" data-icon="download" data-tip="Render the finished video" data-key="Ctrl+E">Export</button></div>
           <p class="hint" id="eMsg" role="status" style="margin:0"></p>
+          </div>
         </div>
       </div>
       <div class="wrap elib" id="eLib" aria-label="Library">
@@ -1163,6 +1229,14 @@
         <span class="sep"></span>
         <button type="button" class="ico" id="eLink" aria-pressed="false" data-icon="link" data-tip="Linkage: when on, a clip you drop, paste or extract onto another row starts at the beginning (0:00). When off it stays exactly where you put it." data-key="Alt+L">Linkage</button>
         <button type="button" class="ico" id="eMagnet" aria-pressed="false" data-icon="magnet" data-tip="Track magnet: clips snap hard to each other, and deleting a clip closes the gap on its row" data-key="Alt+N">Track magnet</button>
+        <span class="sep"></span>
+        <span class="quickadd" role="group" aria-label="Add to the timeline">
+          <button type="button" class="ico" data-mirror="eAddImage" data-icon="image" data-tip="Add a picture (same as the top bar)">Add picture</button>
+          <button type="button" class="ico" data-mirror="eAddOverlay" data-icon="picture-in-picture-2" data-tip="Put a video on top (same as the top bar)">Video on top</button>
+          <button type="button" class="ico" data-mirror="eAddText" data-icon="type" data-tip="Add text at the red line (same as the top bar)">Text</button>
+          <button type="button" class="ico" data-mirror="eAddAudio" data-icon="music" data-tip="Add music or a sound (same as the top bar)">Music</button>
+          <button type="button" class="ico" data-mirror="eRecord" data-icon="mic" data-tip="Record a voice-over (same as the Voiceover button)">Voice-over</button>
+        </span>
         <span class="sep"></span>
         <button type="button" class="ico" id="eAddTrack" data-icon="list-plus" data-tip="Add a track: more video rows (V2, V3 ...), sound rows or text rows in this same timeline">Add track</button>
         <span class="sep"></span>
@@ -1278,6 +1352,21 @@
       <h1>Teach it your game</h1>
       <p class="lead">Show an example video of yours once. The app learns what your kills look like and checks itself against the moments you mark.</p>
       <p class="banner" id="tState" role="status"></p>
+      <section class="packsec" id="refSec" aria-label="Kill pictures">
+        <h2>Kill pictures (blood splatter, hit marker, kill banner)</h2>
+        <p class="hint" style="margin:0">Add one or more pictures that show what a kill looks like. Then scan your example video frame by frame: the app lists the moments that look most like your pictures, so you can mark them. This is a helper only: it does not change how kills are detected.</p>
+        <div class="wrap"><input type="text" id="refPath" size="40" placeholder="Path of a picture (PNG, JPG)" aria-label="Kill picture"><button type="button" id="refBrowse">Choose picture</button><button type="button" id="refAdd" class="primary">Add as reference</button></div>
+        <div id="refList" class="packitems"></div>
+        <div class="wrap"><button type="button" id="refScan" data-icon="search">Scan the example video</button><span class="hint" id="refMsg" role="status"></span></div>
+        <ol id="refFrames" class="packitems" style="list-style:none;padding:0"></ol>
+      </section>
+      <section class="packsec" id="packSec" aria-label="Effect packs">
+        <h2>Effect packs from GitHub</h2>
+        <p class="hint" style="margin:0">Paste the link of an open-source repo (flame effects, stickers, sounds). The app downloads it as a zip, looks inside, sorts the files and lets you send the usable ones to the editor Library. Code in the repo is never run.</p>
+        <div class="wrap"><input type="text" id="packUrl" size="44" placeholder="https://github.com/owner/repo" aria-label="GitHub repo link"><button type="button" id="packScan" data-icon="search">Look inside</button></div>
+        <p class="hint" id="packMsg" role="status" style="margin:0"></p>
+        <div id="packList" class="stack"></div>
+      </section>
       <div class="create">
         <section>
           <h2>1. Example video</h2>
@@ -1490,8 +1579,13 @@
       <h2>Your files</h2>
       <p class="hint" style="margin:0" id="whereFiles"></p>
     </section>
+
+    <nav class="legalrow" aria-label="Legal and policies">
+      <button type="button" data-legal="privacy">Privacy</button><button type="button" data-legal="terms">Terms</button><button type="button" data-legal="cookies">Cookies</button><button type="button" data-legal="refund">Refunds</button><button type="button" data-legal="accessibility">Accessibility</button>
+    </nav>
   </div>
 </dialog>
+<dialog id="legalDlg" aria-label="Policy"><div class="legalbody" id="legalBody" tabindex="-1"></div></dialog>
 
 <div class="dock" id="dock" hidden>
   <div class="hist" id="dockHist" hidden aria-label="Earlier messages"></div>
@@ -1640,7 +1734,7 @@
         ['Linkage on / off', edit('#eLink')], ['Track magnet on / off', edit('#eMagnet')]],
       Sequence: [['New timeline in this sequence', edit('#eTlNew')], ['New sequence...', () => { setView('editor'); setTimeout(() => { const b = $('#eSeqNew'); if (b) b.click(); }, 150); }], ['Clear the timeline', edit('#eNew')]],
       Effects: [['Looks', lib('looks')], ['Text', lib('text')], ['Stickers', lib('stickers')], ['Filters', lib('filters')], ['Effects', lib('effects')], ['Transitions', lib('transitions')], ['Media', lib('media')]],
-      Window: [['Maximise / restore (taskbar stays visible)', () => SF.windowAction('max')], ['Borderless <-> normal title bar', () => SF.windowAction('frame')], ['Starter rows: NovaCut set / one row only', () => { const one = store.get('sf-starter') !== 'one'; store.set('sf-starter', one ? 'one' : 'set'); toast(one ? 'New timelines will start with one row.' : 'New timelines will start with V2, T1, V1, A1 and A2.'); }], '-', ['Show all panels', () => { setView('editor'); setTimeout(() => { const b = $('#ePanelShow'); if (b) { b.value = 'd:default'; b.dispatchEvent(new Event('change')); } }, 150); }], ['Slim sidebar (icons only)', () => { store.set('sf-rail', document.documentElement.dataset.rail === 'icons' ? 'labels' : 'icons'); applyAppearance(); }],
+      Window: [['Maximise / restore (taskbar stays visible)', () => SF.windowAction('max')], ['Borderless <-> normal title bar', () => SF.windowAction('frame')], ['Starter rows: one row (default) / full set', () => { const on = store.get('sf-starter') === 'set'; store.set('sf-starter', on ? 'one' : 'set'); toast(on ? 'New timelines start with one row. Rows are made when you drag a clip down or add something.' : 'New timelines will start with V2, T1, V1, A1 and A2.'); }], '-', ['Show all panels', () => { setView('editor'); setTimeout(() => { const b = $('#ePanelShow'); if (b) { b.value = 'd:default'; b.dispatchEvent(new Event('change')); } }, 150); }], ['Slim sidebar (icons only)', () => { store.set('sf-rail', document.documentElement.dataset.rail === 'icons' ? 'labels' : 'icons'); applyAppearance(); }],
         ['Show / hide top bar (Ctrl+Shift+M)', () => toggleBar()]],
       Help: [['Keyboard shortcuts', edit('#eKeysHelp')], ['Ask Forge', () => setView('ask')], ['Teach Forge', () => setView('teach')]],
     };
@@ -2347,7 +2441,7 @@
       return;
     }
     if (e.target.id === 'delAllBtn' && current) {
-      if (!confirm('Delete all ' + current.shorts.length + ' shots of this project?\nYou can bring them back one by one with Undo delete.')) return;
+      if (!(await SF.ask('Delete all ' + current.shorts.length + ' shots of this project?\nYou can bring them back one by one with Undo delete.'))) return;
       try { current = await api('/api/clip_delete', { project: current.name, all: true }); renderResults(current); toast('Deleted. Use "Undo delete" to bring them back.'); }
       catch (err) { toast(err.message); }
       return;
@@ -2358,7 +2452,7 @@
       return;
     }
     if (e.target.id === 'delProjBtn' && current) {
-      if (!confirm('Delete the whole project "' + current.name + '" and all its shots?\nYour original video is not deleted.')) return;
+      if (!(await SF.ask('Delete the whole project "' + current.name + '" and all its shots?\nYour original video is not deleted.'))) return;
       try { await api('/api/project_delete', { project: current.name }); current = null; $('#results').hidden = true; $('#clipsList').hidden = false; delete window.SF.ctx.project; loadRecent(); toast('Project deleted.'); }
       catch (err) { toast(err.message); }
       return;
@@ -2530,6 +2624,8 @@
   function runUi(a) {
     if (a.do === 'open') {
       if (a.screen === 'settings') openSettings(); else setView(a.screen);
+    } else if (a.do === 'panel') {
+      if (window.SF.panelAction) { window.SF.panelAction(a.name, a.op); }
     } else if (a.do === 'editor_run') {
       if (window.SF.editorRun) { setView('editor'); const done = window.SF.editorRun(a.action); toast(done ? 'Pressed: ' + done : 'No editor action matches "' + a.action + '"'); }
     } else if (a.do === 'editor_keys_reload') {
@@ -2684,7 +2780,38 @@
   const sendClientError = (where, message, stack) => { try { fetch('/api/clienterror?t=' + encodeURIComponent(token), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ where, message, stack }) }); } catch (e) { /* nothing more to do */ } };
   addEventListener('error', e => sendClientError(`${(e.filename || '').split('/').pop()}:${e.lineno}`, e.message, e.error && e.error.stack));
   addEventListener('unhandledrejection', e => sendClientError('promise', String(e.reason && e.reason.message || e.reason), e.reason && e.reason.stack));
-  window.SF = Object.assign(window.SF || {}, { copyReport, copyText, refreshActivity });   // the other scripts load after this one
+  // ---- v0.24: policy pop-up (Settings > bottom links). A click outside the small window closes it. ----
+  document.querySelector('.legalrow').addEventListener('click', async e => {
+    const b = e.target.closest('[data-legal]'); if (!b) return;
+    const dlg = document.getElementById('legalDlg'), body = document.getElementById('legalBody');
+    try {
+      const r = await fetch('/api/legal?doc=' + encodeURIComponent(b.dataset.legal) + '&t=' + encodeURIComponent(SF.token));
+      if (!r.ok) throw new Error('not found');
+      body.innerHTML = (await r.text()).replace(/\[\[([^\]]*)\]\]/g, '<mark title="Fill this in before you publish">$1</mark>');
+    } catch (err) { body.textContent = 'This page could not be loaded.'; }
+    if (!dlg.open) dlg.showModal(); body.scrollTop = 0;
+  });
+  document.getElementById('legalDlg').addEventListener('click', e => { if (e.target.id === 'legalDlg') e.target.close(); });
+  // ---- v0.24: our own Yes / No question (replaces the browser's white confirm bar) ----
+  // WHY: the old bar looked out of place. This one floats in the middle, has no border and soft 3D buttons.
+  // HOW: SF.ask("Question?") shows it and gives back a Promise: true for Yes, false for No / Escape / a click outside.
+  // HOW TO IMPROVE: let a call choose its own button words, e.g. SF.ask('Delete?', {yes: 'Delete'}).
+  function ask(message, opt = {}) {
+    return new Promise(done => {
+      const back = document.createElement('div'); back.className = 'askback';
+      back.innerHTML = '<div class="askbox" role="alertdialog" aria-modal="true" aria-label="Please confirm"><p></p><div class="askbtns"><button type="button" class="askno">' + (opt.no || 'No') + '</button><button type="button" class="askyes">' + (opt.yes || 'Yes') + '</button></div></div>';
+      back.querySelector('p').textContent = message;
+      const before = document.activeElement;
+      const end = v => { back.remove(); removeEventListener('keydown', key, true); if (before && before.focus) before.focus(); done(v); };
+      const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); end(true); } };
+      back.addEventListener('click', e => { if (e.target === back) end(false); });
+      back.querySelector('.askyes').addEventListener('click', () => end(true));
+      back.querySelector('.askno').addEventListener('click', () => end(false));
+      addEventListener('keydown', key, true);
+      document.body.appendChild(back); back.querySelector('.askno').focus();
+    });
+  }
+  window.SF = Object.assign(window.SF || {}, { copyReport, copyText, refreshActivity, ask });   // the other scripts load after this one
   function autosize() { const t = $('#chatInput'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; }
   $('#chatInput').addEventListener('input', autosize);
   $('#chatInput').addEventListener('keydown', e => {
@@ -2759,7 +2886,7 @@
     catch (e) { $('#bState').textContent = e.message; }
   });
   $('#bCancel').addEventListener('click', () => localAction('cancel'));
-  $('#bRemove').addEventListener('click', () => { if (confirm('Delete this model from your PC?')) localAction('remove'); });
+  $('#bRemove').addEventListener('click', async () => { if (await SF.ask('Delete this model from your PC?')) localAction('remove'); });
   $('#bDownload').addEventListener('click', async () => {
     await saveSettings(false);                          // use the model you are downloading
     localAction('download');

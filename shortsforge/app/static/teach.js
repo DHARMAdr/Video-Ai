@@ -94,7 +94,7 @@
     SF.startTask('/api/teach', { action: 'learn', source, marks }, r => { $('#tMsg').textContent = r.teach.message; status(); }, 'Learning from your kills');
   });
   $('#tReset').addEventListener('click', async () => {
-    if (!confirm('Forget what was taught (name, area, method)?')) return;
+    if (!(await SF.ask('Forget what was taught (name, area, method)?'))) return;
     await SF.api('/api/teach', { action: 'reset' }); $('#tMsg').textContent = ''; status();
   });
 
@@ -134,5 +134,62 @@
         videos.map(v => `<option value="${SF.esc(v.path)}">${SF.esc(v.name)}</option>`).join('');
     } catch (err) { /* not important */ }
   });
+  // ---- v0.24: kill pictures as references + frame-by-frame scan (see teach_refs.py; advisory only) ----
+  async function refs() {
+    try {
+      const r = await SF.api('/api/teach_refs', { action: 'list' });
+      $('#refList').innerHTML = r.refs.map(x => `<span>${SF.esc(x.file)} <button type="button" class="quiet" data-rd="${SF.esc(x.file)}" aria-label="Remove ${SF.esc(x.file)}">x</button></span>`).join('') || '<span>No pictures yet.</span>';
+    } catch (e) { $('#refMsg').textContent = e.message; }
+  }
+  $('#refBrowse').addEventListener('click', async () => { try { const r = await SF.api('/api/pick', { kind: 'image' }); if (r.path) $('#refPath').value = r.path; else if (r.unsupported) SF.toast('Type or paste the picture path in the box.'); } catch (e) { SF.toast(e.message); } });
+  $('#refAdd').addEventListener('click', async () => {
+    const p = $('#refPath').value.trim(); if (!p) return SF.toast('Choose a picture first.');
+    try { await SF.api('/api/teach_refs', { action: 'add', source: p, label: 'kill' }); $('#refPath').value = ''; SF.toast('Picture added.'); await refs(); } catch (e) { SF.toast(e.message); }
+  });
+  $('#refList').addEventListener('click', async e => { const b = e.target.closest('[data-rd]'); if (!b) return; try { await SF.api('/api/teach_refs', { action: 'remove', file: b.dataset.rd }); await refs(); } catch (err) { SF.toast(err.message); } });
+  $('#refScan').addEventListener('click', async () => {
+    if (!source) return SF.toast('Choose your example video above first.');
+    const b = $('#refScan'); b.disabled = true; $('#refMsg').textContent = 'Scanning frame by frame...';
+    try {
+      const r = await SF.api('/api/teach_refs', { action: 'scan', source, start: $('#tRangeA').value || 0, end: $('#tRangeB').value || 0, step: 0.5 });
+      $('#refMsg').textContent = r.frames.length + ' moments look like your pictures. Click a time to go there, then mark it if it is a kill.';
+      $('#refFrames').innerHTML = r.frames.map(f => `<li><button type="button" class="quiet" data-go="${f.time}">${SF.tc(f.time)}</button> match ${Math.round(f.score * 100)}%</li>`).join('');
+    } catch (e) { $('#refMsg').textContent = e.message; } finally { b.disabled = false; }
+  });
+  $('#refFrames').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { video.currentTime = +b.dataset.go; video.pause(); } });
+  addEventListener('sf:view', e => { if (e.detail === 'teach') refs(); });
+
+  // ---- v0.24: effect packs from GitHub (see packs.py) ----
+  // WHY: add open-source flames, stickers and sounds without copying files by hand.
+  // HOW: "Look inside" downloads the repo zip on the PC, keeps only pictures / videos / sounds / fonts / colour tables,
+  //      sorts them by name into Library tabs and lists them here. "Send to editor" makes the usable ones show up there.
+  // HOW TO IMPROVE: thumbnails per item, and use fonts / colour tables / Lottie when the export can.
+  const TAB = { looks: 'Looks', text: 'Text', effects: 'Effects', transitions: 'Transitions', stickers: 'Stickers', media: 'Media' };
+  async function packs() {
+    try {
+      const { packs: list } = await SF.api('/api/packs', { action: 'list' });
+      $('#packList').innerHTML = list.length ? list.map(p => `<div class="pack" data-id="${SF.esc(p.id)}"><b>${SF.esc(p.source.replace('https://github.com/', ''))}</b>
+        <div class="packitems">${Object.entries(p.counts || {}).map(([k, n]) => `<span>${TAB[k] || k}: ${n}</span>`).join('') || '<span>No usable files found</span>'}</div>
+        ${p.license ? `<details><summary>Licence (read it before you publish a video that uses these files)</summary><pre>${SF.esc(p.license)}</pre></details>` : '<p class="hint" style="margin:0">No LICENSE file found: you may not be allowed to reuse these files.</p>'}
+        <div class="wrap"><button type="button" data-pk="send">${p.sent ? 'Remove from editor' : 'Send to editor'}</button><button type="button" class="quiet" data-pk="remove">Delete pack</button></div></div>`).join('')
+        : '<p class="hint" style="margin:0">No packs yet.</p>';
+    } catch (e) { $('#packMsg').textContent = e.message; }
+  }
+  $('#packScan').addEventListener('click', async () => {
+    const url = $('#packUrl').value.trim(); if (!url) return SF.toast('Paste a GitHub link first.');
+    const b = $('#packScan'); b.disabled = true; $('#packMsg').textContent = 'Downloading and looking inside...';
+    try { const r = await SF.api('/api/packs', { action: 'scan', url }); $('#packMsg').textContent = 'Found ' + r.pack.items.length + ' files you can use or look at. Press "Send to editor" to add them to the Library.'; await packs(); }
+    catch (e) { $('#packMsg').textContent = e.message; } finally { b.disabled = false; }
+  });
+  $('#packList').addEventListener('click', async e => {
+    const b = e.target.closest('[data-pk]'); if (!b) return; const id = b.closest('.pack').dataset.id;
+    try {
+      if (b.dataset.pk === 'remove') { if (!(await SF.ask('Delete this pack and its files?'))) return; await SF.api('/api/packs', { action: 'remove', id }); }
+      else { const on = b.textContent.startsWith('Send'); await SF.api('/api/packs', { action: 'send', id, on }); SF.toast(on ? 'Sent. Open the editor Library: stickers, effects and sounds from the pack are there.' : 'Removed from the editor.'); }
+      if (SF.editorReload) SF.editorReload();
+      await packs();
+    } catch (err) { SF.toast(err.message); }
+  });
+  addEventListener('sf:view', e => { if (e.detail === 'teach') packs(); });
   SF.teachLoad = path => { $('#tSource').value = path; load(); };
 })();

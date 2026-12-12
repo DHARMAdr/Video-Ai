@@ -27,6 +27,11 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Read the app version (so every file name carries it)
+        id: ver
+        shell: bash
+        run: echo "v=$(python -c "import re;print(re.search(r'__version__ = .([0-9.]+).',open('shortsforge/__init__.py').read()).group(1))")" >> "$GITHUB_OUTPUT"
+
       - name: Install packages
         run: |
           python -m pip install --upgrade pip
@@ -111,34 +116,63 @@ jobs:
           Get-Content "$env:USERPROFILE\Documents\ShortsForge\selftest.txt" | Select-String "pythonnet"
           if ($code -ne 0) { throw "Portable folder check failed (tagged files)" }
 
-      - name: Zip the app
-        run: Compress-Archive -Path dist\ShortsForge -DestinationPath ShortsForge-Windows.zip -CompressionLevel Fastest
+      - name: Zip the app (the folder inside is named with the version too)
+        run: |
+          Move-Item dist\ShortsForge dist\ShortsForge-v${{ steps.ver.outputs.v }}
+          Compress-Archive -Path dist\ShortsForge-v${{ steps.ver.outputs.v }} -DestinationPath ShortsForge-v${{ steps.ver.outputs.v }}-Windows.zip -CompressionLevel Fastest
+          Move-Item dist\ShortsForge-v${{ steps.ver.outputs.v }} dist\ShortsForge
 
       - name: Build the installer (optional, uses Inno Setup)
         continue-on-error: true
         run: |
           choco install innosetup -y --no-progress
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\installer.iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.v }} packaging\installer.iss
+
+      - name: Sign the files (only if you added the signing secrets, see packaging/SIGNING.md)
+        if: ${{ env.SIGN_PFX_BASE64 != '' }}
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("sign.pfx", [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+          $tool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1).FullName
+          & $tool sign /f sign.pfx /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\ShortsForge-v${{ steps.ver.outputs.v }}-Setup.exe dist\ShortsForge\ShortsForge.exe
+          Remove-Item sign.pfx
+
+      - name: Write the checksums (lets you check a download was not changed)
+        shell: pwsh
+        run: |
+          Get-FileHash ShortsForge-v${{ steps.ver.outputs.v }}-Windows.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  ShortsForge-v${{ steps.ver.outputs.v }}-Windows.zip" } | Out-File -Encoding ascii SHA256SUMS.txt
+          if (Test-Path dist\ShortsForge-v${{ steps.ver.outputs.v }}-Setup.exe) { Get-FileHash dist\ShortsForge-v${{ steps.ver.outputs.v }}-Setup.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  ShortsForge-v${{ steps.ver.outputs.v }}-Setup.exe" } | Out-File -Encoding ascii -Append SHA256SUMS.txt }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ShortsForge-Windows
-          path: ShortsForge-Windows.zip
+          name: ShortsForge-v${{ steps.ver.outputs.v }}-Windows
+          path: |
+            ShortsForge-v${{ steps.ver.outputs.v }}-Windows.zip
+            SHA256SUMS.txt
           compression-level: 0
 
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
         with:
-          name: ShortsForge-Setup
-          path: dist/ShortsForge-Setup.exe
+          name: ShortsForge-v${{ steps.ver.outputs.v }}-Setup
+          path: dist/ShortsForge-v${{ steps.ver.outputs.v }}-Setup.exe
           compression-level: 0
           if-no-files-found: ignore
 
-      - name: Publish on the Releases page (only when you push a version tag)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish on the Releases page (every build; a release download is a plain file, not a zip of a zip)
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v${{ steps.ver.outputs.v }}-build{0}', github.run_number) }}
+          name: ShortsForge v${{ steps.ver.outputs.v }} (build ${{ github.run_number }})
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          body: |
+            ShortsForge v${{ steps.ver.outputs.v }}. Download the Setup file (installer) or the Windows zip (portable).
+            If Chrome says the file is dangerous: that is because the file is new and not signed. Check it with SHA256SUMS.txt, then
+            click the three dots next to the download and choose Keep. Steps: packaging/SIGNING.md
           files: |
-            ShortsForge-Windows.zip
-            dist/ShortsForge-Setup.exe
+            ShortsForge-v${{ steps.ver.outputs.v }}-Windows.zip
+            dist/ShortsForge-v${{ steps.ver.outputs.v }}-Setup.exe
+            SHA256SUMS.txt

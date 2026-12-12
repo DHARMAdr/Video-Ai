@@ -1035,6 +1035,21 @@ Real-ESRGAN, approved plugins, web how-to research stay pending.
   - The dnd-kit text you attached is for React; ShortsForge is plain JavaScript, so it was not used (the app keeps its own drag code).
   - **Honest limits**: window buttons not tried on real Windows; the legal pages are templates with `[[placeholders]]` and need your details and a lawyer's read.
 
+- **2026-12-12, v0.22.0** - Concat-style timeline, working preview tools, packs, tabs, legal pop-ups, versioned downloads.
+  - **Downloads (Chrome "dangerous file")**: files are now `ShortsForge-v<version>-Setup.exe` / `-Windows.zip` with `SHA256SUMS.txt`; every build also makes a GitHub Release; the installer carries publisher/version info; signing runs only if the secrets `SIGN_PFX_BASE64` / `SIGN_PFX_PASSWORD` exist. `packaging/SIGNING.md` explains the honest cause (new unsigned file) and the real fix (a code-signing certificate, e.g. SignPath Foundation for open source). Not provable from the sandbox.
+  - **Licence note**: the Concat repo you linked is AGPL-3.0. Its code was NOT copied (ShortsForge would have to become AGPL). Its behaviours were studied and written fresh. No Rust needed (the app is Python + JS).
+  - **Timeline**: no pre-made rows (Window menu > Starter rows to turn them on). Drag a clip under the last row and a drop strip makes a new row; Add text/picture/overlay makes its own row. Copies/moves keep their sound. The panel grows with its rows (no inner scroll). Dragging no longer selects title text. When the main row is hidden the export stops at the last visible content (editor.py `hide_main`) and the timeline shows "Export ends here" without changing times.
+  - **Preview**: the resize corners had NO styling (invisible), which is why pictures could only be moved. Fixed (CSS), clamped inside the frame, plus mouse wheel and two-finger pinch zoom. Double-click text in the preview (or on its timeline item) to type; Enter saves, Esc cancels. Dragging keeps the spot you grabbed. Remove background now shows a real cut-out in the preview for pictures (`/api/cutout`, cached in `_cutouts`). Every effect has a CSS look-alike in the preview.
+  - **Panels**: no titles; small borderless icons at the END of each panel (hidden when panels are locked); the whole panel is outlined while dragging; tab strips fit themselves (normal / tight / icons only) via `autoFit`.
+  - **Settings panel**: fixed borderless tabs (Transform, Compose, Video effects, Audio effects, Speed, Clip properties) and a last always-there "Whole video and export" tab (the default). Clicking a clip jumps to its first tab. No expanding or scrolling.
+  - **Edit tools**: small Add picture / Video on top / Text / Music / Voice-over buttons that press the matching top-bar buttons.
+  - **Export title**: empty title = random game title (`titlegen.export_title`).
+  - **Dialogs / mic / legal**: browser confirm bars replaced by `SF.ask` (centred, borderless, 3D Yes/No). Folded command bar = floating 3D mic. Settings has small links (Privacy, Terms, Cookies, Refunds, Accessibility) opening a small pop-up (`/api/legal`, files in `static/legal/`).
+  - **Teach**: (1) kill pictures as references plus a frame-by-frame scan (`teach_refs.py`) - advisory only, kill detection and the profile are NOT changed. (2) Effect packs (`packs.py`): paste a github.com link, the zip is fetched, only pictures/videos/sounds/fonts/colour tables are kept (code is never extracted or run), sorted by tab with the LICENSE shown; "Send to editor" adds pictures to Stickers, videos to Effects, sounds to Media. Fonts, .cube and Lottie are listed but not usable yet.
+  - **Forge**: "make the library panel small / close / open / normal / upright" now works (router `panel` intent -> page `SF.panelAction`). Layout only; no code is rewritten (the safer alternative to self-editing).
+  - **Tests**: `test_v024_release`, `test_v024_timeline`, `test_v024_packs`; browser mocks mock25-31.
+  - **Honest limits**: Library looks/effects still change the main clips (not their own row; that needs export-engine work). Effect previews are CSS look-alikes. Window buttons, signing and the Chrome flag are untested on real Windows. Pack files need their own licence to allow reuse.
+
 *(Add a new line here every time something changes.)*
 
 ---

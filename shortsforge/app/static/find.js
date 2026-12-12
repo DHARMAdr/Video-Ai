@@ -112,9 +112,9 @@
     const ok = await call({ action: 'add_picture', source: video.dataset.path, time: video.currentTime, box, name: $('#fName').value, kind: $('#fKind').value });
     if (ok) SF.toast('Saved. You can now search for it by name.');
   });
-  $('#fPictures').addEventListener('click', e => {
+  $('#fPictures').addEventListener('click', async e => {
     const b = e.target.closest('[data-forget]');
-    if (b && confirm('Delete this picture?')) call({ action: 'delete_picture', id: b.dataset.forget });
+    if (b && await SF.ask('Delete this picture?')) call({ action: 'delete_picture', id: b.dataset.forget });
   });
 
   addEventListener('sf:view', async e => {

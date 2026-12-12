@@ -65,7 +65,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .. import __version__, paths
-from .. import combine, editor, ingest, reframe, sequences, tts
+from .. import combine, editor, ingest, packs, reframe, sequences, teach_refs, tts
 from . import lan as lan_tools
 from . import edits, findapi, library, report, strips, voice
 from .jobs import JobManager
@@ -625,6 +625,10 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 return self._json({"videos": sequences.used_media(state.out_dir)})
             if route == "/api/thumb":                    # small picture of a video (made once, kept in _thumbs)
                 return self._thumb((q.get("path") or [""])[0])
+            if route == "/api/legal":                    # v0.24: the policy pages shown in the small pop-up in Settings
+                return self._legal((q.get("doc") or [""])[0])
+            if route == "/api/cutout":                   # v0.24: a see-through copy of a picture, so the preview can show it
+                return self._cutout((q.get("path") or [""])[0])
             if route == "/api/video":
                 return self._serve_video((q.get("path") or [""])[0])
             if route == "/api/app_icon":                 # the built-in or your own app picture
@@ -643,6 +647,7 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                                    "my_stickers": sorted(str(f) for f in (state.out_dir / "stickers").glob("*")
                                                          if f.suffix.lower() in editor.layers.IMAGE_TYPES)[:300]
                                    if (state.out_dir / "stickers").is_dir() else [],
+                                   "pack_items": packs.library_items(state.out_dir),
                                    "transitions": list(editor.TRANSITIONS),
                                    "aspects": list(editor.SIZES), "draft": edits.load_draft(state.out_dir),
                                    "curves": {n: editor.extras.curve_factor(n) for n in editor.extras.CURVES},
@@ -749,6 +754,72 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                     pass
             if not out.is_file():
                 return self._fail(404, "No picture.")
+            return self._stream(out)
+
+        def _legal(self, doc: str):
+            """The <main> part of one policy page (privacy, terms, cookies, refund, accessibility).
+
+            WHY: the pages live in static/legal so the app can show them offline, in a small window.
+            HOW: only these five fixed names are allowed, so nobody can read other files through this route.
+            """
+            import re
+            if doc not in ("privacy", "terms", "cookies", "refund", "accessibility"):
+                return self._fail(404, "Page not found.")
+            html = (STATIC_DIR / "legal" / (doc + ".html")).read_text(encoding="utf-8")
+            m = re.search(r"<main[^>]*>(.*?)</main>", html, re.S | re.I)
+            body = (m.group(1) if m else html).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _cutout(self, path: str):
+            """A PNG of the picture with its background removed (made once, kept in _cutouts).
+
+            WHY: Remove background used to show only in the exported video. The preview needs a real picture.
+            HOW: the same matting code the export uses (person model first, main-object model as the fallback).
+            HOW TO IMPROVE: run it in a job so a huge picture does not hold this request.
+            """
+            import hashlib
+            target = Path(clean_path(path))
+            if target.suffix.lower() not in editor.layers.IMAGE_TYPES or not target.is_file():
+                return self._fail(404, "Picture not found.")
+            if lan:
+                try:
+                    target.resolve().relative_to(state.out_dir)
+                except ValueError:
+                    return self._fail(403, "Not allowed.")
+            folder = state.out_dir / "_cutouts"
+            folder.mkdir(exist_ok=True)
+            key = hashlib.sha1(f"{target}|{target.stat().st_mtime_ns}".encode()).hexdigest()[:20]
+            out = folder / (key + ".png")
+            if not out.is_file():
+                try:
+                    import cv2
+                    import numpy as np
+                    from .. import matting
+                    bgr = cv2.imdecode(np.fromfile(str(target), np.uint8), cv2.IMREAD_UNCHANGED)
+                    if bgr is None:
+                        return self._fail(404, "Picture could not be read.")
+                    if bgr.ndim == 2:
+                        bgr = cv2.cvtColor(bgr, cv2.COLOR_GRAY2BGR)
+                    bgr = bgr[:, :, :3]
+                    h, w = bgr.shape[:2]
+                    if max(h, w) > 1600:                    # keep it quick
+                        k = 1600 / max(h, w)
+                        bgr = cv2.resize(bgr, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA)
+                    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+                    alpha = matting.matte(rgb) if matting.available() else None
+                    if alpha is None or float(alpha.mean()) < 0.02:       # no person found: use the main object
+                        alpha = matting.subject_matte(rgb)
+                    rgba = np.dstack([bgr, (np.clip(alpha, 0, 1) * 255).astype(np.uint8)])
+                    ok, buf = cv2.imencode(".png", rgba)
+                    if not ok:
+                        return self._fail(500, "Could not make the cut-out.")
+                    buf.tofile(str(out))
+                except Exception as exc:                             # never crash the server for a picture
+                    return self._fail(500, "Could not remove the background: " + str(exc)[:120])
             return self._stream(out)
 
         def _serve_video(self, path: str):
@@ -862,6 +933,47 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
             if route == "/api/calibrate":
                 job = state.jobs.start("calibrate", make_calibrate_job(state, payload, inside))
                 return self._json({"job": job.id})
+            if route == "/api/teach_refs":               # v0.24: kill pictures as references (advisory only)
+                action = payload.get("action")
+                try:
+                    if action == "add":
+                        source = Path(clean_path(str(payload.get("source") or "")))
+                        if inside:                       # a phone may only use pictures inside the app folder
+                            try:
+                                source.resolve().relative_to(inside)
+                            except ValueError:
+                                return self._fail(403, "Not allowed.")
+                        teach_refs.add_reference(state.out_dir, source, payload.get("label") or "kill")
+                    elif action == "remove":
+                        teach_refs.remove_reference(state.out_dir, payload.get("file") or "")
+                    elif action == "scan":
+                        video = _check_source(payload.get("source"), inside)
+                        return self._json({"frames": teach_refs.scan_video(state.out_dir, video, _num(payload.get("start"), 0, 0),
+                                                                           _num(payload.get("end"), 0, 0), _num(payload.get("step"), 0.5, 0.1)),
+                                           "refs": teach_refs.list_references(state.out_dir)})
+                    elif action != "list":
+                        return self._fail(400, "Unknown action.")
+                except ValueError as exc:
+                    return self._fail(400, str(exc))
+                return self._json({"refs": teach_refs.list_references(state.out_dir)})
+            if route == "/api/packs":                    # v0.24: effect packs from open-source GitHub repos
+                action = payload.get("action")
+                try:
+                    if action == "scan":
+                        return self._json({"pack": packs.add_pack(state.out_dir, payload.get("url"))})
+                    if action == "detail":
+                        return self._json({"pack": packs.detail(state.out_dir, payload.get("id", ""))})
+                    if action == "send":
+                        return self._json({"pack": packs.send(state.out_dir, payload.get("id", ""), bool(payload.get("on", True)))})
+                    if action == "remove":
+                        packs.remove(state.out_dir, payload.get("id", ""))
+                    elif action != "list":
+                        return self._fail(400, "Unknown action.")
+                except ValueError as exc:
+                    return self._fail(400, str(exc))
+                except OSError as exc:
+                    return self._fail(502, "Could not download the repo: " + str(exc)[:120])
+                return self._json({"packs": packs.list_packs(state.out_dir)})
             if route == "/api/teach":
                 from .. import teach
                 action = payload.get("action")

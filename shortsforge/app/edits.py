@@ -53,7 +53,8 @@ def export(out_dir, timeline: dict, title: str = "", log=print, preview: bool = 
     while (project / "clips" / f"edit_{number:03d}.mp4").exists():
         number += 1
     plan = editor.clean(timeline)
-    title = str(title or "").strip()[:90] or f"Edit {number}"
+    from .. import titlegen
+    title = str(title or "").strip()[:90] or titlegen.export_title(f"{time.time()}|{number}", number)   # empty title: a random game title
     # The main output first, then every extra output (for example a desktop copy next to the mobile one).
     # Each one is rendered again from the ORIGINAL videos, so the second never loses quality to the first.
     jobs = [("", None)] + [(f"_{_tag(o)}", o) for o in plan["outputs"]]

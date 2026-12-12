@@ -77,7 +77,8 @@
   // rows that were only the old pre-made V2 / T1 / A1 are removed. Rows you made yourself stay.
   const AUTO_ROWS = { tx: 'T1', ov: 'V2', snd: 'A1' };
   const STARTERS = [{ id: 'ov', name: 'V2', kind: 'v', role: 'Overlay' }, { id: 'tx', name: 'T1', kind: 't', role: 'Titles' }, { id: 'snd', name: 'A1', kind: 'a', role: 'Music' }, { id: 'sfx', name: 'A2', kind: 'a', role: 'SFX' }];
-  const starterRows = () => { try { return localStorage.getItem('sf-starter') !== 'one'; } catch (e) { return true; } };   // Window menu: Starter rows
+  const starterRows = () => {   // v0.24: OFF by default. Rows are made when you drag a clip below, or add a picture, text, sound or effect.
+    try { return localStorage.getItem('sf-starter') === 'set'; } catch (e) { return true; } };   // Window menu: Starter rows
   const END = 14400;                          // 'until the video ends' marker and the longest timeline (4 hours); same as the server
   const MAX_TRACKS = 200;                     // "no limit": 200 rows is far more than a screen can show
   function ensureTracks() {                   // runs on every draw: older drafts and new timelines get their rows here
@@ -151,6 +152,38 @@
   const edit = fn => { remember(); fn(); changed(); };
 
   // ---- preview -------------------------------------------------------------------------------
+  // ---- v0.24: quick CSS look-alikes of the export effects, so the preview matches what you will get ----
+  // WHY: the export uses ffmpeg; the preview cannot run ffmpeg every frame, so each effect has a cheap stand-in.
+  // HOW: effectLook(name, seconds into the piece) gives a CSS filter plus a small move/zoom/turn for that moment.
+  // HOW TO IMPROVE: draw glitch / pixelate on a canvas for a closer match.
+  function effectLook(name, t) {
+    const o = { filter: '', zoom: 1, rotate: 0, dx: 0, dy: 0 };
+    switch (name) {
+      case 'blur': o.filter = 'blur(4px)'; break;
+      case 'sharpen': o.filter = 'contrast(1.25) saturate(1.1)'; break;
+      case 'shake': o.dx = Math.sin(t * 47) * 5; o.dy = Math.cos(t * 53) * 5; o.zoom = 1.04; break;
+      case 'zoom in': o.zoom = 1 + Math.min(0.25, t * 0.05); break;
+      case 'zoom out': o.zoom = 1.25 - Math.min(0.25, t * 0.05); break;
+      case 'zoom punch': o.zoom = 1 + 0.12 * Math.max(0, 1 - (t % 1) * 4); break;
+      case 'pulse': o.zoom = 1 + 0.05 * Math.sin(t * 8); break;
+      case 'spin in': o.rotate = Math.max(0, 1 - t * 2) * 90; o.zoom = Math.min(1, 0.4 + t * 1.2); break;
+      case 'glitch': if (Math.sin(t * 31) > 0.7) { o.filter = 'hue-rotate(90deg) saturate(2)'; o.dx = Math.sin(t * 90) * 10; } break;
+      case 'vhs': o.filter = 'saturate(1.4) contrast(1.1) blur(0.6px)'; o.dx = Math.sin(t * 20) * 1.5; break;
+      case 'flash': o.filter = `brightness(${1 + 0.8 * Math.max(0, 1 - (t % 2) * 3)})`; break;
+      case 'pixelate': o.filter = 'contrast(1.2) saturate(1.2)'; break;
+      case 'edge glow': o.filter = 'contrast(1.3) brightness(1.1) drop-shadow(0 0 6px #fff)'; break;
+      case 'mirror split': o.zoom = 1.0; break;
+    }
+    return o;
+  }
+  // A soft dark rim (vignette), film grain or scan lines over the preview. One reusable element.
+  function paintVignette(kind) {
+    let v = document.getElementById('eFxOver');
+    if (!v) { v = document.createElement('div'); v.id = 'eFxOver'; v.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:5'; layers.parentNode.insertBefore(v, layers); }
+    v.style.background = kind === 'vignette' ? 'radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.65) 100%)'
+      : kind === 'film grain' ? 'repeating-radial-gradient(circle at 17% 32%, rgba(255,255,255,.07) 0 1px, transparent 1px 3px)'
+      : kind === 'vhs' ? 'repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px)' : 'none';
+  }
   const activeAt = t => { const all = layout().filter(o => !o.s.disabled); return all.filter(o => t >= o.at - 0.001).pop() || all[0]; };
   // player extras: speed of the whole preview, volume / mute (applied on top of each clip's own volume)
   let speed = 1, vol = 1, muted = false;
@@ -168,8 +201,10 @@
           video.addEventListener('loadedmetadata', () => { video.currentTime = want; }, { once: true });
         } else if (!playing || s.freeze || s.reverse || Math.abs(video.currentTime - want) > 0.3) video.currentTime = want;
         const k = valueAt(s, into, { zoom: s.zoom, pan_x: s.pan_x, pan_y: s.pan_y });
-        video.style.filter = `${CSS[s.filter] || ''} brightness(${1 + s.brightness}) contrast(${s.contrast}) saturate(${s.saturation}) ${s.effect === 'blur' ? 'blur(4px)' : ''}`;
-        video.style.transform = `scale(${(s.mirror ? -1 : 1) * k.zoom}, ${k.zoom}) rotate(${s.rotate}deg)`;
+        const fx = effectLook(s.effect, into);                         // v0.24: every effect now shows in the preview, not only after export
+        video.style.filter = `${CSS[s.filter] || ''} brightness(${1 + s.brightness}) contrast(${s.contrast}) saturate(${s.saturation}) ${fx.filter}`;
+        video.style.transform = `scale(${(s.mirror ? -1 : 1) * k.zoom * fx.zoom}, ${k.zoom * fx.zoom}) rotate(${s.rotate + fx.rotate}deg) translate(${fx.dx}px, ${fx.dy}px)`;
+        paintVignette(s.effect === 'vignette' || s.effect === 'film grain' || s.effect === 'vhs' ? s.effect : '');
         video.style.objectFit = line.fit === 'crop' ? 'cover' : 'contain';
         video.style.objectPosition = `${50 + 50 * k.pan_x}% ${50 + 50 * k.pan_y}%`;
         video.playbackRate = Math.min(16, Math.max(0.1, (s.curve ? (s.end - s.start) / o.len : s.speed) * speed));
@@ -221,9 +256,9 @@
         if (now < o.start || now > o.end) return;
         const T = trkOf('o', o) || {};
         if (T.hidden) return;                                       // a hidden track is not shown (or exported)
-        const el = element(o.kind + o.source + i + o.color, () => {
+        const el = element(o.kind + o.source + i + o.color + (o.remove_bg ? 'cut' : ''), () => {
           if (o.kind === 'sticker') { const d = document.createElement('div'); if (String(o.source).startsWith('emoji:')) { d.innerHTML = `<div style="font-size:${Math.max(20, Math.round(Math.min(video.clientWidth, video.clientHeight) * (o.scale || 0.25) * 0.9))}px;line-height:1;text-align:center">${esc(o.source.slice(6))}</div>`; } else d.innerHTML = `<svg viewBox="0 0 100 100" width="100%" style="display:block;fill:#${esc(o.color)};stroke:#${esc(o.color)}">${STICKER[o.source] || ''}</svg>`; return d; }
-          const m = document.createElement(o.kind === 'image' ? 'img' : 'video'); m.src = fileUrl(o.source); if (o.kind === 'video') m.playsInline = true; return m;
+          const m = document.createElement(o.kind === 'image' ? 'img' : 'video'); m.src = (o.kind === 'image' && o.remove_bg) ? '/api/cutout?path=' + encodeURIComponent(o.source) + '&t=' + encodeURIComponent(SF.token) : fileUrl(o.source); if (o.kind === 'video') m.playsInline = true; return m;
         });
         const k = valueAt(o, now - o.start, { x: o.x, y: o.y, scale: o.scale });
         Object.assign(el.style, { left: k.x * 100 + '%', top: k.y * 100 + '%', width: k.scale * 100 + '%', opacity: o.opacity, mixBlendMode: BLEND_CSS[o.blend] || 'normal', transform: `translate(-50%,-50%) rotate(${o.rotate}deg) scaleX(${o.mirror ? -1 : 1})`,
@@ -241,7 +276,7 @@
         if (now < t.start || now > t.end) return;
         if ((trkOf('t', t) || {}).hidden) return;
         const el = element('text' + i, () => document.createElement('div'));
-        el.className = 'etext'; el.textContent = t.text;
+        el.className = 'etext'; if (el.contentEditable !== 'true') el.textContent = t.text;
         Object.assign(el.style, { left: t.x * 100 + '%', top: t.y * 100 + '%', color: t.color, fontSize: t.size / 19.2 + 'cqh', transform: `translate(-50%,-50%) rotate(${t.rotate || 0}deg) scaleX(${t.mirror ? -1 : 1})`, background: t.style === 'box' ? 'rgba(0,0,0,.7)' : 'transparent', zIndex: '1000' });
         el.dataset.k = 't'; el.dataset.i = i; shown.push(el);
       });
@@ -263,14 +298,16 @@
   // drag text and overlays on the picture
   layers.addEventListener('pointerdown', e => {
     const el = e.target.closest('[data-k]'); if (!el) return;
+    if (el.contentEditable === 'true') return;                       // typing inside the text: do not drag it
     sel = { k: el.dataset.k, i: +el.dataset.i }; draw();
     const item = current(), box = layers.getBoundingClientRect();
     if (item && lockedItem(sel.k, item)) return SF.toast('This track is locked. Click its lock to unlock it.');
     let moved = false;
+    const grab = item ? { x: item.x - (e.clientX - box.left) / box.width, y: item.y - (e.clientY - box.top) / box.height } : { x: 0, y: 0 };   // keep the spot you grabbed (no jump to the centre)
     const move = ev => {
       if (!moved) { remember(); moved = true; }
-      item.x = round(Math.min(1, Math.max(0, (ev.clientX - box.left) / box.width)));
-      item.y = round(Math.min(1, Math.max(0, (ev.clientY - box.top) / box.height)));
+      item.x = round(Math.min(1, Math.max(0, (ev.clientX - box.left) / box.width + grab.x)));
+      item.y = round(Math.min(1, Math.max(0, (ev.clientY - box.top) / box.height + grab.y)));
       const k = (item.keyframes || []).find(k => Math.abs(k.t - (now - item.start)) < 0.05);
       if (k) { k.x = item.x; k.y = item.y; }
       drawLayers();
@@ -342,6 +379,13 @@
       `<button type="button" data-ta="menu" aria-label="More for ${nm}" title="Rename, move, volume, delete">${ic('ellipsis')}</button></div>`;
   }
   { const on = $('#eSafeOn'); if (on) on.addEventListener('change', () => { $('#eStage').dataset.safe = on.checked ? '1' : ''; }); }   // safe margins guide (preview only, never exported)
+  // When the main row is hidden, the result ends where the last VISIBLE picture, text or sound ends (not at the end of the hidden video).
+  function contentEnd() {
+    const m = line.tracks.find(t => t.id === 'main'); if (!m || !m.hidden) return null;
+    const seen = k => line[LIST[k]].filter(x => { const T = trk(x.track || ''); return !(T && T.hidden); });
+    const ends = [...seen('o'), ...seen('t')].map(x => x.end).concat(seen('a').filter(x => x.end < END).map(x => x.end));
+    return ends.length ? Math.max(...ends) : null;
+  }
   function draw() {
     const width = Math.max(scroller.clientWidth - 2, (total() + 5) * pps);
     const every = [0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600].find(s => s * pps >= 60) || 7200;
@@ -359,8 +403,10 @@
       rows.push(`<div class="track k-${kindOf(T)}${T.locked ? ' locked' : ''}${T.hidden ? ' hid' : ''}" data-tr="${esc(T.id)}" style="height:${h}px">${html}</div>`);
       heads.push(headHtml(T, h));
     });
-    tracks.innerHTML = `<div class="ruler">${ruler}</div>${mark}` + rows.join('') + '<div class="playhead"></div>';
-    $('#eHeads').innerHTML = '<div class="thspace"></div>' + heads.join('');
+    const zone = '<div class="track newzone" data-tr="__new__" style="height:34px"><span>Drop here to make a new row</span></div>';
+    const cEnd = contentEnd(), endMark = cEnd === null ? '' : `<div class="endmark" style="left:${cEnd * pps}px" title="The result ends here: the hidden main video is not exported"><span>Export ends here</span></div>`;
+    tracks.innerHTML = `<div class="ruler">${ruler}</div>${mark}${endMark}` + rows.join('') + zone + '<div class="playhead"></div>';
+    $('#eHeads').innerHTML = '<div class="thspace"></div>' + heads.join('') + '<div class="thead newzone" style="height:34px" aria-hidden="true"></div>';
     { const set = (id, t) => { const el = $(id); if (el) el.textContent = t; };
       set('#eMInfo', `${line.aspect} · ${line.resolution || 1080}p · ${line.fps || 30} fps`); }
     $('#eTotal').textContent = line.segments.length ? `${round(mainLength())} s` : 'The timeline is empty. Add a video.';
@@ -435,7 +481,7 @@
       const under = document.elementFromPoint(ev.clientX, ev.clientY), row = under && under.closest ? under.closest('.track') : null;
       el.style.pointerEvents = '';
       const T = row && trk(row.dataset.tr);
-      target = row && T && !T.locked && !edge && (k === 'v' || T.id !== 'main') ? row : null;
+      target = row && row.dataset.tr === '__new__' && !edge && !locked ? row : (row && T && !T.locked && !edge && (k === 'v' || T.id !== 'main') ? row : null);
       $$('.track').forEach(r => r.classList.toggle('drop', r === target));
       if (target && (k !== 'v' ? target.dataset.tr !== item.track : target.dataset.tr !== 'main')) {
         if (!ghost) { ghost = document.createElement('div'); ghost.className = 'ghost'; }
@@ -451,7 +497,7 @@
     const move = ev => {
       const d = (ev.clientX - x0) / pps;
       if (!moved && Math.abs(ev.clientX - x0) < 4 && Math.abs(ev.clientY - y0) < 4) return;
-      moved = true;
+      moved = true; const wrap = document.querySelector('.tlwrap'); if (wrap) wrap.classList.add('dragging');
       if (k === 'v') {
         if (edge) {                              // trim a main piece
           if (item.freeze) item.freeze = round(Math.min(30, Math.max(0.2, orig.freeze + (edge.className === 'r' ? d : -d))));
@@ -479,6 +525,7 @@
     const up = ev => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up);
       $$('.tlrow2, .track').forEach(r => r.classList.remove('drop')); if (ghost) ghost.remove();
+      { const wrap = document.querySelector('.tlwrap'); if (wrap) wrap.classList.remove('dragging'); }
       el.style.transform = '';
       if (!moved) return;
       const rowTo = k === 'v' && !edge ? rowAt(ev) : null;
@@ -486,6 +533,11 @@
         el.style.transform = '';
         const a = from, b = from + lenOf(item), copy = ev.ctrlKey || ev.metaKey;
         return seqDo({ do: 'tl_move', to: rowTo.dataset.tl, start: a, end: b, cut: !copy }, copy ? 'Copied to the other timeline.' : 'Moved to the other timeline (hold Ctrl while dropping to copy instead).');
+      }
+      if (target && target.dataset.tr === '__new__') {                   // dropped on the empty strip: a NEW row is made for it
+        if (k === 'v' && (item.freeze || item.reverse)) { SF.toast('Freeze frames and reversed pieces stay on the main video.'); draw(); return; }
+        if (line.tracks.length >= MAX_TRACKS) { SF.toast('That is a lot of tracks (200). Delete one you do not use.'); draw(); return; }
+        const T = newTrack(k === 't' ? 't' : k === 'a' ? 'a' : 'v', 'end'); activeTrack = T.id; target = { dataset: { tr: T.id } };
       }
       if (target && k !== 'v' && target.dataset.tr !== item.track) {      // dropped on another track: it moves there
         item.track = target.dataset.tr; group.forEach(g => { g.item.track = item.track; });
@@ -739,19 +791,24 @@
   $$('#eLib .libarrow').forEach(b => b.addEventListener('click', () => { const g = $('#eLibGrid'); g.scrollBy({ left: +b.dataset.dir * g.clientWidth * 0.8, behavior: 'smooth' }); }));
   let libTab = 'looks', knownVideos = [];
   const piecesToChange = () => (sel && sel.k === 'v') ? [line.segments[sel.i]] : line.segments;
+  // Items sent from an effects pack (Teach tab). kind image -> a sticker picture, video -> an overlay video (flames, smoke), audio -> a sound.
+  const packOf = (kind, tab) => ((choices && choices.pack_items) || []).filter(p => p.kind === kind).map(p => kind === 'image'
+    ? { label: shortName(p.name), thumb: fileUrl(p.path), tip: 'From pack ' + p.pack + ': ' + p.name, run: () => addLayer('image', p.path, { scale: 0.3 }) }
+    : kind === 'video' ? { label: shortName(p.name), icon: 'sparkles', tip: 'From pack ' + p.pack + ': ' + p.name + ' (added on top at the red line)', run: async () => { try { const info = await probe(p.path); addLayer('video', info.path, { end: round(now + Math.min(info.duration, 6)), scale: 1 }); } catch (e) { SF.toast(e.message); } } }
+    : { label: shortName(p.name), icon: 'music', tip: 'From pack ' + p.pack + ': ' + p.name + ' (added as a sound)', run: () => edit(() => { line.audio.push({ path: p.path, start: round(now), end: END, src_start: 0, volume: 1, fade_in: 0, fade_out: 0, track: dest('a', now, Math.max(1, total() - now)) }); sel = { k: 'a', i: line.audio.length - 1 }; }) });
   const LIB = {
     // Media: only videos used in your sequences (they still exist). A small picture + a short name (15 letters);
     // the full name shows when you hover.
-    media: () => knownVideos.map(v => ({ label: shortName(v.name), thumb: '/api/thumb?path=' + encodeURIComponent(v.path) + '&t=' + encodeURIComponent(SF.token),
-      tip: v.name + (v.sequence ? ' (in ' + v.sequence + ')' : '') + ' - click to add to the timeline', icon: 'film', run: () => add(v.path) })),
+    media: () => [...packOf('audio'), ...knownVideos.map(v => ({ label: shortName(v.name), thumb: '/api/thumb?path=' + encodeURIComponent(v.path) + '&t=' + encodeURIComponent(SF.token),
+      tip: v.name + (v.sequence ? ' (in ' + v.sequence + ')' : '') + ' - click to add to the timeline', icon: 'film', run: () => add(v.path) }))],
     looks: () => Object.keys(LOOKS).map(n => ({ label: n, icon: 'wand-sparkles', tip: 'Apply this look', run: () => edit(() => piecesToChange().forEach(g => Object.assign(g, LOOKS[n]))) })),
     text: () => Object.keys(TITLES).map(n => ({ label: n, icon: 'type', tip: 'Add text in this style at the red line',
       run: () => edit(() => { line.texts.push({ text: 'Your text', start: round(now), end: round(now + 3), x: 0.5, ...TITLES[n], y: TITLES[n].y, track: dest('t') }); sel = { k: 't', i: line.texts.length - 1 }; }) })),
-    stickers: () => [...(choices ? choices.stickers : []).map(n => ({ label: n, icon: 'smile', tip: 'Add this shape', run: () => addLayer('sticker', n, { scale: 0.25 }) })),
+    stickers: () => [...packOf('image', 'stickers'), ...(choices ? choices.stickers : []).map(n => ({ label: n, icon: 'smile', tip: 'Add this shape', run: () => addLayer('sticker', n, { scale: 0.25 }) })),
       ...EMOJI.map(ch => ({ label: ch, emoji: true, tip: 'Add this sticker', run: () => addLayer('sticker', 'emoji:' + ch, { scale: 0.25 }) })),
       ...(choices && choices.my_stickers || []).map(p => ({ label: shortName(name(p)), thumb: fileUrl(p), tip: 'Your own sticker: ' + name(p), run: () => addLayer('image', p, { scale: 0.25 }) }))],
     filters: () => (choices ? choices.filters : []).map(n => ({ label: n, icon: 'palette', tip: 'Use this filter', run: () => edit(() => piecesToChange().forEach(g => { g.filter = n; })) })),
-    effects: () => (choices ? choices.effects : []).map(n => ({ label: n, icon: 'sparkles', tip: 'Use this effect', run: () => edit(() => piecesToChange().forEach(g => { g.effect = n; })) })),
+    effects: () => [...packOf('video'), ...(choices ? choices.effects : []).map(n => ({ label: n, icon: 'sparkles', tip: 'Use this effect', run: () => edit(() => piecesToChange().forEach(g => { g.effect = n; })) }))],
     transitions: () => (choices ? choices.transitions : []).map(n => ({ label: n, icon: 'blend', tip: 'Use this transition between pieces', run: () => edit(() => { line.transition.type = n; }) })),
   };
   // 15 characters at most, spaces included; longer names end with "..." (still 15 in total)
@@ -830,11 +887,11 @@
       T.volume = +e.target.value; e.target.nextElementSibling.textContent = Math.round(T.volume * 100) + '%'; seek(now);
     });
     m.addEventListener('change', e => { if (e.target.dataset.m === 'vol') changed(); });
-    m.addEventListener('click', e => {
+    m.addEventListener('click', async e => {
       const b = e.target.closest('button[data-m]'); if (!b || b.disabled) return;
       const what = b.dataset.m; closeMenu();
       if (what === 'rename') return renameTrack(T);
-      if (what === 'del' && n && !confirm('Delete the track "' + T.name + '" and the ' + n + ' clip(s) on it? Ctrl+Z brings them back.')) return;
+      if (what === 'del' && n && !(await SF.ask('Delete the track "' + T.name + '" and the ' + n + ' clip(s) on it? Ctrl+Z brings them back.'))) return;
       edit(() => {
         const i = line.tracks.indexOf(T), swap = j => { [line.tracks[i], line.tracks[j]] = [line.tracks[j], line.tracks[i]]; };
         if (what === 'up' && i > 0) swap(i - 1);
@@ -854,7 +911,7 @@
     const T = trackBase('x' + idNum, letter + Math.max(first, Math.max(0, ...used) + 1), Math.max(0, ...line.tracks.map(t => t.layer)) + 1);
     let at;
     if (where === 'chosen') at = Math.max(0, line.tracks.findIndex(t => t.id === activeTrack));      // the "Add track" button: above the chosen row
-    else if (kind === 'a') at = line.tracks.length;                                                  // sounds go to the bottom, under the main video
+    else if (where === 'end' || kind === 'a') at = line.tracks.length;                                                  // sounds go to the bottom, under the main video
     else at = 0;                                                                                      // pictures / texts / videos: newest on top
     T.kind = kind; line.tracks.splice(at, 0, T);
     return T;
@@ -870,7 +927,7 @@
   });
   // A copy of a main piece as an overlay clip (it plays the same part of the same video).
   const overlayFrom = (s, at, len, track, takeOut) => ({ kind: 'video', source: s.source, start: round(at), end: round(at + len), src_start: round(s.start), x: 0.5, y: 0.5, scale: 1, opacity: 1, rotate: 0,
-    mirror: !!s.mirror, chroma: '', similarity: 0.18, color: 'ffe14d', volume: takeOut ? (s.volume === undefined ? 1 : s.volume) : 0,   // a copy is silent so the sound is not doubled
+    mirror: !!s.mirror, chroma: '', similarity: 0.18, color: 'ffe14d', volume: s.volume === undefined ? 1 : s.volume,   // v0.24: a copy or a moved piece keeps its own sound (the video and its audio travel together)
     brightness: s.brightness || 0, contrast: s.contrast === undefined ? 1 : s.contrast, saturation: s.saturation === undefined ? 1 : s.saturation, clarity: s.clarity || 0,
     fade_in: 0, fade_out: 0, keyframes: [], track });
   async function fitOverlay(ov) {                      // make it cover the picture the same way the main video does
@@ -1073,42 +1130,64 @@
       (o.kind !== 'sticker' && choices.cutout ? check('remove_bg', 'Remove the background (keep only people)') : '') +
       `<div class="wrap">${check('mirror', 'Mirror')}<button type="button" data-do="key">Add keyframe</button><button type="button" data-do="follow">Follow what is under it</button></div>`;
   }
-  // NovaCut-style Inspector: the same controls, sorted into folding groups
-  // (Transform / Compositing / Video effects / Clip properties). Handlers are on #eInspector, so moving nodes is safe.
-  // HOW TO IMPROVE: remember which groups are folded per item type.
+  // v0.24 Inspector tabs (like CapCut): the same controls, sorted into fixed tabs along the top.
+  // WHY: folding groups made the panel long and jumpy. Tabs show one group at a time, so nothing expands or scrolls.
+  // HOW: every control is put in a group by its field name (GROUPS). A tab only shows when it has controls.
+  //      "Whole video and export" is always the last tab and the one you see when nothing is selected.
+  //      Clicking a clip switches to its first tab, so you land on Transform for a video straight away.
+  // HOW TO IMPROVE: remember the last tab per kind of clip; add Animation and Tracking tabs.
   const GROUPS = [
-    ['Transform', /^(zoom|pan_x|pan_y|rotate|x|y|size|scale|width|height|crop\w*|flip\w*)$/],
-    ['Compositing', /^(opacity|blend|mask\..*|keyed|chroma|bg)$/],
-    ['Video effects', /^(look|filter|effect|brightness|contrast|saturation|clarity|blur|sharpen|temp\w*|tint|vignette)$/]];
+    ['transform', 'Transform', /^(zoom|pan_x|pan_y|rotate|x|y|size|scale|width|height|crop\w*|flip\w*|mirror|start|end|from|to)$/],
+    ['compose', 'Compose', /^(opacity|blend|mask\..*|keyed|chroma|bg|remove_bg)$/],
+    ['effects', 'Video effects', /^(look|filter|effect|brightness|contrast|saturation|clarity|blur|sharpen|temp\w*|tint|vignette)$/],
+    ['audio', 'Audio effects', /^(volume|fade\w*|denoise|voice|gain|pitch|vol\w*)$/],
+    ['speed', 'Speed', /^(speed|curve|reverse|freeze)$/]];
+  const PROPS = ['props', 'Clip properties'];
+  let inspTab = 'whole';
   function groupOf(node) {
     const f = node.dataset && node.dataset.f ? node.dataset.f : (node.querySelector && node.querySelector('[data-f]') ? node.querySelector('[data-f]').dataset.f : '');
-    if (!f && /ready-made look/i.test(node.textContent || '')) return 'Video effects';
-    if (!f && node.querySelector && node.querySelector('[data-look]')) return 'Video effects';
-    const g = GROUPS.find(([, re]) => re.test(f)); return g ? g[0] : 'Clip properties';
+    if (!f && /ready-made (look|style)/i.test(node.textContent || '')) return 'effects';
+    if (!f && node.querySelector && node.querySelector('[data-look]')) return 'effects';
+    const g = GROUPS.find(([, , re]) => re.test(f)); return g ? g[0] : PROPS[0];
   }
   function groupInspector(box) {
     const head = box.firstElementChild && box.firstElementChild.tagName === 'H2' ? box.firstElementChild : null;
     const nodes = [...box.children].filter(n => n !== head && n.tagName !== 'P');
     const flat = [];
     nodes.forEach(n => { if (/\b(grid4|wrap)\b/.test(n.className) && n.children.length > 1) flat.push(...n.children); else flat.push(n); });
-    const secs = new Map([['Transform', []], ['Compositing', []], ['Video effects', []], ['Clip properties', []]]);
+    const secs = new Map([...GROUPS.map(([id]) => [id, []]), [PROPS[0], []]]);
     flat.forEach(n => secs.get(groupOf(n)).push(n));
     nodes.forEach(n => n.remove());
-    secs.forEach((list, name) => {
+    const made = [];
+    secs.forEach((list, id) => {
       if (!list.length) return;
-      const d = document.createElement('details'); d.className = 'isec'; d.open = true;
-      d.innerHTML = `<summary>${name}</summary><div class="grid4"></div>`;
-      list.forEach(n => d.lastChild.appendChild(n));
-      box.appendChild(d);
+      const d = document.createElement('div'); d.className = 'isec'; d.dataset.tab = id;
+      list.forEach(n => d.appendChild(n));
+      box.appendChild(d); made.push(id);
     });
+    return made;
   }
+  const sideBox = () => document.querySelector("#view-editor .eside");
+  function showTab(id) {
+    const strip = $('#eTabs'), have = [...strip.querySelectorAll('[data-t]')].map(b => b.dataset.t);
+    inspTab = have.includes(id) ? id : (have[0] || 'whole');
+    sideBox().dataset.tab = inspTab;
+    strip.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === inspTab)));
+  }
+  function drawTabs(made) {
+    const names = Object.fromEntries([...GROUPS, PROPS].map(g => [g[0], g[1]]));
+    const ids = [...made, 'whole'];
+    $('#eTabs').innerHTML = ids.map(id => `<button type="button" role="tab" data-t="${id}">${id === 'whole' ? 'Whole video and export' : names[id]}</button>`).join('');
+  }
+  $('#eTabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) showTab(b.dataset.t); });
   function inspector() {
     const box = $('#eInspector'), item = current();
-    if (!item || !choices) { box.innerHTML = '<p class="hint">Click a piece, text, overlay or sound on the timeline to change it.</p>'; return; }
+    if (!item || !choices) { box.innerHTML = '<p class="hint">Click a piece, text, overlay or sound on the timeline to change it. The tab below holds the settings for the whole video.</p>'; box.dataset.for = ''; drawTabs([]); showTab('whole'); return; }
     if (box.contains(document.activeElement) && box.dataset.for === sel.k + sel.i) return;
+    const changedClip = box.dataset.for !== sel.k + sel.i;           // a new clip was clicked: go to its first tab
     box.dataset.for = sel.k + sel.i;
     box.innerHTML = panel() + (item.keyframes && item.keyframes.length ? `<p class="hint">${item.keyframes.length} keyframe(s). <button type="button" class="quiet" data-do="nokeys">Remove them</button></p>` : '');
-    groupInspector(box);
+    const made = groupInspector(box); drawTabs(made); showTab(changedClip ? (sel.k === 'a' ? (made.includes('audio') ? 'audio' : made[0]) : made[0]) : inspTab);
     box.querySelectorAll('[data-f]').forEach(el => {
       const f = el.dataset.f;
       if (f.startsWith('mask.')) {
@@ -1313,7 +1392,7 @@
   $('#eSeqTabs').addEventListener('click', e => { const id = e.target.dataset.seq; if (id && e.target.getAttribute('aria-selected') !== 'true') seqDo({ do: 'switch', id }); });
   $('#eSeqNew').addEventListener('click', () => seqDo({ do: 'new', name: '' }, 'New empty sequence. Add a video, or paste a copied range.'));
   $('#eSeqRename').addEventListener('click', () => { const t = $('#eSeqTabs [aria-selected=true]'); const name = t && prompt('Name for this sequence:', t.textContent); if (name) seqDo({ do: 'rename', id: t.dataset.seq, name }); });
-  $('#eSeqDel').addEventListener('click', () => { const t = $('#eSeqTabs [aria-selected=true]'); if (t && confirm('Delete the sequence "' + t.textContent + '"?')) seqDo({ do: 'delete', id: t.dataset.seq }); });
+  $('#eSeqDel').addEventListener('click', async () => { const t = $('#eSeqTabs [aria-selected=true]'); if (t && await SF.ask('Delete the sequence "' + t.textContent + '"?')) seqDo({ do: 'delete', id: t.dataset.seq }); });
   // Timelines inside the same sequence (Timeline 1, 2, 3 ... up to 20). A copy is fully independent.
   $('#eTlTabs').addEventListener('click', e => { const id = e.target.dataset.tl; if (id && e.target.getAttribute('aria-selected') !== 'true') seqDo({ do: 'tl_switch', id }); });
   $('#eTlStack').addEventListener('click', e => { const row = e.target.closest('[data-tl]'); if (row && row.getAttribute('aria-current') !== 'true') seqDo({ do: 'tl_switch', id: row.dataset.tl }); });
@@ -1331,7 +1410,7 @@
   $('#eTlNew').addEventListener('click', () => seqDo({ do: 'tl_new', name: '' }, 'New empty timeline in this sequence.'));
   $('#eTlCopy').addEventListener('click', () => seqDo({ do: 'tl_new', name: '', copy: true }, 'Copied. Changes to the copy never change the first one.'));
   $('#eTlRename').addEventListener('click', () => { const b = $('#eTlTabs [aria-selected=true]'); const name = b && prompt('Name for this timeline:', b.textContent); if (name) seqDo({ do: 'tl_rename', id: b.dataset.tl, name }); });
-  $('#eTlDel').addEventListener('click', () => { const b = $('#eTlTabs [aria-selected=true]'); if (b && confirm('Delete the timeline "' + b.textContent + '"?')) seqDo({ do: 'tl_delete', id: b.dataset.tl }); });
+  $('#eTlDel').addEventListener('click', async () => { const b = $('#eTlTabs [aria-selected=true]'); if (b && await SF.ask('Delete the timeline "' + b.textContent + '"?')) seqDo({ do: 'tl_delete', id: b.dataset.tl }); });
 
   // ---- Movable panels -----------------------------------------------------------------------------
   // WHY: you asked to drag, resize, close and lock the editor panels.
@@ -1366,6 +1445,20 @@
       el.hidden = name === 'Header' ? false : !!s.closed;      // the header holds the Panels list itself, so it can never be closed
     };
     const applyAll = () => { els.forEach(([el, n]) => apply(el, n)); fillShow(); };
+    // Forge (the assistant) changes the layout through this one door: SF.panelAction('Library', 'small').
+    // WHY: it can do everything the panel icons can do, with the same saved layout, and cannot touch your project.
+    SF.panelAction = (name, op) => {
+      if (!list.some(([, n]) => n === name)) return false;
+      if ($('#ePanelLock').checked) { SF.toast('Panels are locked. Unlock them in the Panels list first.'); return false; }
+      const s = saved[name] = saved[name] || {};
+      if (op === 'small' || op === 'big' || op === 'normal') s.size = op === 'small' ? 'm' : op === 'big' ? 'f' : 'n';
+      if (op === 'normal') { delete s.w; delete s.h; delete s.x; delete s.y; delete s.vert; }
+      if (op === 'close' && name !== 'Header') s.closed = true;
+      if (op === 'open') s.closed = false;
+      if (op === 'vertical') s.vert = true;
+      if (op === 'horizontal') s.vert = false;
+      store(); applyAll(); if (SF.fitTabs) SF.fitTabs(); return true;
+    };
     const fillShow = () => {
       const closed = list.filter(([, n]) => n !== 'Header' && (saved[n] || {}).closed);
       $('#ePanelShow').innerHTML = '<option value="">Panels...</option><option value="d:default">Default layout</option>' +
@@ -1373,11 +1466,32 @@
         Object.keys(layouts).map(n => `<option value="l:${esc(n)}">Layout: ${esc(n)}</option>`).join('') +
         '<option value="c:new">Create manually...</option>';
     };
+    // ---- v0.24: tab strips that always fit ----
+    // WHY: at the smallest panel size the Library tab names were cut in half.
+    // HOW: whenever the strip (or its panel) changes size, try three looks in order and keep the first that fits:
+    //      0 = normal, 1 = tight spacing and a smaller font, 2 = icons only (the name stays in the tooltip).
+    // HOW TO IMPROVE: add a stage 3 that moves the last tabs into a "..." menu.
+    function autoFit(box) {
+      const run = () => {
+        const panel = box.closest('.dpanel'), standing = panel && panel.classList.contains('vert');
+        for (const st of standing ? [0] : [0, 1, 2]) {
+          box.dataset.fit = st;
+          const edge = panel ? panel.getBoundingClientRect().right - 4 : Infinity;                    // the tabs may be wider than their own box, so also compare with the panel edge
+          const last = box.lastElementChild;                                                         // the real end of the tabs (the box itself can be wider than its tabs)
+          if (!(box.scrollWidth > box.clientWidth + 1 || (last && last.getBoundingClientRect().right > edge))) break;
+        }
+        box.querySelectorAll('button').forEach(b => { if (!b.title && b.dataset.tip) b.title = b.dataset.tip; });
+      };
+      const panel = box.closest('.dpanel');
+      const ro = new ResizeObserver(run); ro.observe(box); if (panel) ro.observe(panel);
+      if (panel) new MutationObserver(run).observe(panel, { attributes: true, attributeFilter: ['data-psize', 'class', 'style'] });
+      run(); return run;
+    }
     list.forEach(([sel, name]) => {
       const el = document.querySelector('#view-editor ' + sel); if (!el) return;
       el.classList.add('dpanel'); els.push([el, name]);
       const grip = document.createElement('div'); grip.className = 'pgrip';
-      grip.innerHTML = `<span class="drag" title="Drag to move ${name}" aria-label="Move ${name}">☰</span><span class="pname" title="${name}">${name}</span>` +
+      grip.innerHTML = `<span class="drag" title="Drag to move ${name}" aria-label="Move ${name}">☰</span>` +
         `<button type="button" class="quiet psz" title="Size: normal (click: big, then small)" aria-label="Change size of ${name}">▣</button>` +
         `<button type="button" class="quiet ori" title="Lay ${name} flat or stand it up" aria-label="Turn ${name} horizontal or vertical">⇅</button>` +
         `<button type="button" class="quiet sz" title="Make ${name} resizable by its corner" aria-label="Resize ${name}">⤢</button>` +
@@ -1388,13 +1502,14 @@
         if ($('#ePanelLock').checked) return;
         const s = saved[name] || {}; start = { px: e.clientX, py: e.clientY, x: s.x || 0, y: s.y || 0 };
         e.target.setPointerCapture(e.pointerId); e.preventDefault();
+        el.classList.add('dragging');                                  // the whole panel gets an outline while it moves, not only the little icons
       });
       dr.addEventListener('pointermove', e => {
         if (!start) return;
         saved[name] = Object.assign(saved[name] || {}, { x: Math.round(start.x + e.clientX - start.px), y: Math.round(start.y + e.clientY - start.py) });
         apply(el, name);
       });
-      const stop = () => { if (start) { start = null; store(); } };
+      const stop = () => { el.classList.remove('dragging'); if (start) { start = null; store(); } };
       dr.addEventListener('pointerup', stop); dr.addEventListener('pointercancel', stop);
       grip.querySelector('.psz').addEventListener('click', () => {      // normal -> big -> small -> normal
         const s = saved[name] = Object.assign(saved[name] || {}, {}); const cur = s.size || 'n';
@@ -1426,6 +1541,8 @@
       apply(el, name);
     });
     fillShow();
+    const fitters = [...document.querySelectorAll('#view-editor .libtabs, #view-editor .seqtabs')].map(autoFit);
+    SF.fitTabs = () => fitters.forEach(f => f());
     const lock = () => { document.body.classList.toggle('panels-locked', $('#ePanelLock').checked); els.forEach(([el, n]) => apply(el, n)); };
     try { $('#ePanelLock').checked = localStorage.getItem('sf.panels.lock') === '1'; } catch (e) { /* ignore */ }
     $('#ePanelLock').addEventListener('change', () => { try { localStorage.setItem('sf.panels.lock', $('#ePanelLock').checked ? '1' : '0'); } catch (e) { /* ignore */ } lock(); });
@@ -1534,7 +1651,7 @@
   $('#eZoomOut').addEventListener('click', () => zoom(1 / 1.4));
   $('#eZoomFit').addEventListener('click', fit);
   $('#eKeysHelp').addEventListener('click', () => $('#eHelp').showModal());
-  $('#eNew').addEventListener('click', () => { if (confirm('Clear the whole timeline?')) edit(() => { line = EMPTY(); sel = null; extra.clear(); }); });
+  $('#eNew').addEventListener('click', async () => { if (await SF.ask('Clear the whole timeline?')) edit(() => { line = EMPTY(); sel = null; extra.clear(); }); });
 
   // One render per kind at a time. Pressing Export again (button or Ctrl+E) while it is rendering does NOT start a
   // second copy: the button itself says so. Cancel / Pause are in the progress bar at the top.
@@ -1664,7 +1781,7 @@
     if (!ok.length) return SF.toast(list.every(x => x.k === 't') ? 'Text has no background. Pick a video or a picture.' : 'Pick a video or a picture.');
     const on = !ok.every(x => x.k === 'v' ? x.item.bg === 'black' : x.item.remove_bg);
     edit(() => ok.forEach(x => { if (lockedItem(x.k, x.item)) return; if (x.k === 'v') x.item.bg = on ? 'black' : ''; else x.item.remove_bg = on; }));
-    SF.toast(on ? 'Background removal is on. The cut-out shows in the exported video and in Draft preview (it takes a little longer to make). People, animals, products and logos are kept.' : 'Background removal is off.');
+    SF.toast(on ? 'Background removal is on. Pictures show the cut-out right here; videos show it in the exported video and Draft preview (it takes a little longer to make). People, animals, products and logos are kept.' : 'Background removal is off.');
   }
   $('#eRmBg').addEventListener('click', removeBackground);
 
@@ -1748,6 +1865,7 @@
 
   // ---- the rubber band, and long press on a touch screen ----
   let touchMulti = false, band = null, bandOn = false;
+  tracks.addEventListener('selectstart', e => e.preventDefault()); $('#eHeads').addEventListener('selectstart', e => e.preventDefault());   // dragging a box must never select the words on the clips
   tracks.addEventListener('touchmove', e => { if (bandOn) e.preventDefault(); }, { passive: false });
   function emptyDown(e) {
     const ruler = e.target.closest('.ruler');
@@ -1852,7 +1970,7 @@
     const frame = document.createElement('div'); frame.className = 'sframe';
     Object.assign(frame.style, { left: cx + 'px', top: cy + 'px', width: w + 'px', height: h + 'px', transform: `translate(-50%,-50%) rotate(${item.rotate || 0}deg)` });
     handlesHost.appendChild(frame);
-    const dot = (px, py, cls, tip) => { const [x, y] = rot(px, py), d = document.createElement('div'); d.className = 'hdl ' + cls; d.title = tip; d.style.left = x + 'px'; d.style.top = y + 'px'; handlesHost.appendChild(d); return d; };
+    const dot = (px, py, cls, tip) => { let [x, y] = rot(px, py); x = Math.min(box.width - 9, Math.max(9, x)); y = Math.min(box.height - 9, Math.max(9, y)); const d = document.createElement('div'); d.className = 'hdl ' + cls; d.title = tip; d.style.left = x + 'px'; d.style.top = y + 'px'; handlesHost.appendChild(d); return d; };
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => dot(sx * w / 2, sy * h / 2, 'rs', 'Drag to make it bigger or smaller'));
     const knob = dot(0, -h / 2 - 26, 'rt', 'Drag to turn it (Shift = steps of 15 degrees)');
     const hostBox = () => handlesHost.getBoundingClientRect();
@@ -1882,6 +2000,58 @@
     });
   }
   new ResizeObserver(() => drawHandles()).observe(layers);
+
+  // ---- v0.24: the small "add" buttons in the Edit tools panel just press the matching top-bar button ----
+  // WHY: one real button per job means one place to fix; these are only extra doors to it.
+  $$('[data-mirror]').forEach(b => b.addEventListener('click', () => { const t = document.getElementById(b.dataset.mirror); if (t) t.click(); }));
+
+  // ---- v0.24: type text right in the preview, and zoom a picture with the wheel or two fingers ----
+  function editTextInline(i) {
+    const t = line.texts[i]; if (!t) return;
+    if (lockedItem('t', t)) return SF.toast('This track is locked. Click its lock to unlock it.');
+    if (playing) togglePlay && togglePlay();
+    if (now < t.start || now > t.end) seek(t.start);
+    sel = { k: 't', i }; draw();
+    requestAnimationFrame(() => {
+      const el = layers.querySelector(`[data-k="t"][data-i="${i}"]`); if (!el) return;
+      el.contentEditable = 'true'; el.style.cursor = 'text'; el.style.outline = '2px solid #f2c230'; el.focus();
+      const r = document.createRange(); r.selectNodeContents(el); const g = getSelection(); g.removeAllRanges(); g.addRange(r);
+      const stop = new AbortController();                       // one switch removes this session's listeners (the same element is reused next time)
+      const done = keep => {
+        stop.abort(); el.contentEditable = 'false'; el.style.cursor = ''; el.style.outline = '';
+        const value = el.innerText.replace(/\n+$/, '');
+        if (keep && value.trim() && value !== t.text) edit(() => { t.text = value; }); else { el.textContent = t.text; draw(); }
+      };
+      const onBlur = () => done(true);
+      el.addEventListener('blur', onBlur, { signal: stop.signal });
+      el.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Escape') { ev.preventDefault(); done(false); } else if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); done(true); } }, { signal: stop.signal });
+    });
+  }
+  SF.editText = editTextInline;
+  layers.addEventListener('dblclick', e => { const el = e.target.closest('.etext'); if (el) editTextInline(+el.dataset.i); });
+  tracks.addEventListener('dblclick', e => { const el = e.target.closest('.item'); if (el && el.dataset.k === 't') editTextInline(+el.dataset.i); });
+  function zoomSelected(factor) {                                    // picture / video overlay or text: bigger or smaller
+    const item = current(); if (!item || !['o', 't'].includes(sel.k) || lockedItem(sel.k, item)) return false;
+    if (sel.k === 'o') item.scale = round(Math.min(3, Math.max(0.03, item.scale * factor))); else item.size = Math.round(Math.min(300, Math.max(20, item.size * factor)));
+    drawLayers(); drawHandles(); return true;
+  }
+  let wheelTimer = 0;
+  layers.addEventListener('wheel', e => {
+    if (!e.target.closest('[data-k]')) return;
+    if (!sel) return;
+    e.preventDefault(); if (!wheelTimer) remember();
+    zoomSelected(e.deltaY < 0 ? 1.06 : 1 / 1.06);
+    clearTimeout(wheelTimer); wheelTimer = setTimeout(() => { wheelTimer = 0; changed(); }, 250);
+  }, { passive: false });
+  const fingers = new Map();                                          // pinch: two fingers on the preview
+  layers.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') fingers.set(e.pointerId, [e.clientX, e.clientY]); });
+  addEventListener('pointermove', e => {
+    if (!fingers.has(e.pointerId)) return;
+    const before = [...fingers.values()]; fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (fingers.size === 2) { const now2 = [...fingers.values()], d0 = Math.hypot(before[0][0] - before[1][0], before[0][1] - before[1][1]), d1 = Math.hypot(now2[0][0] - now2[1][0], now2[0][1] - now2[1][1]); if (d0 > 8 && d1 > 8) zoomSelected(d1 / d0); }
+  });
+  const lift = e => { if (fingers.delete(e.pointerId) && fingers.size === 0) changed(); };
+  addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
 
   // ---- keyboard access: Tab reaches every clip and row; Enter / Space chooses a clip ----
   tracks.addEventListener('focusin', e => {
