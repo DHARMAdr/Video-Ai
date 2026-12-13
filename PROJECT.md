@@ -1050,6 +1050,21 @@ Real-ESRGAN, approved plugins, web how-to research stay pending.
   - **Tests**: `test_v024_release`, `test_v024_timeline`, `test_v024_packs`; browser mocks mock25-31.
   - **Honest limits**: Library looks/effects still change the main clips (not their own row; that needs export-engine work). Effect previews are CSS look-alikes. Window buttons, signing and the Chrome flag are untested on real Windows. Pack files need their own licence to allow reuse.
 
+- **2026-12-13, v0.23.0** - Export crash fix, end-marker arrow, scroll/collapse/expand, Library clips on their own row, compact inspector with a centre guide, new panel chrome, draggable mic, centred tabs, own effect files, legal pages without personal data.
+  - **Export crash (KeyError 'duration')**: `ingest.probe` assumed every file has a duration; a PNG used with "Remove background" has none. It now falls back to the stream duration or 0. Test: `PictureProbeTests`.
+  - **End marker**: the yellow line stays, the words are gone. A small arrow in the ruler drags `line.end_at` (0 = automatic, follows the clips; double-click the arrow to go back to automatic). The export trims or pads (`tpad`/`apad`) to it. Tests: `test_end_at_shortens_and_lengthens`.
+  - **Second output (9:16 etc.)**: the second preview now paints what the main one shows (visible tracks, pictures, text) with `paintSecond`; a hidden main row is no longer drawn. Export already used the same timeline for each output.
+  - **Timeline**: scrollbar hidden; drag the empty space, wheel, touch swipe, or arrow keys after clicking the ruler scroll sideways. Ruler is named "Timeline". Clicking a row title selects all its clips (Ctrl/Shift+click adds rows). New Collapse / Expand buttons beside Fit: Collapse closes the gaps, Expand opens a 3 minute gap before each clip (5 minutes when more than 20 clips); one undo step each. The main row has no gaps, so it is skipped. Zoom bar is centred.
+  - **Library**: a click now creates its OWN clip on an "Effects" row at the red line (3 seconds; drag the edges to change). It is stored as a text item with an empty text and an `fx` dict, so move/cut/copy/delete/undo work. The preview shows it (`fxPreview`). The export applies it only while it is on (`editor.fx_chain` / `fx_graph`: overlay with `enable=between(t,..)`). Transitions (fade, dissolve, slide...) are a dip to black/white in the middle of the clip: honest simplification. Items are small black-and-white pictures (`libicons.js`), no labels, name on hover. Text styles show "Aa" in their real style.
+  - **Inspector**: tabs Transform, Compose, Video, Audio, Speed, Properties, Export; compact fields. A full-width guide line sits under the player; player and properties are above it (height 40vh), Library / tools / timelines below. The settings panel scrolls inside itself with a hidden scrollbar.
+  - **Panels**: Size and Lay flat/Stand up removed. One floating bar (drag, Collapse/Expand, Close) sits just above the hovered panel, outside it. Collapse = a thin line with the titles; Expand restores your last size. All four borders of every panel resize it (off when panels are locked).
+  - **Mic + arrow**: one unit; drag it anywhere; the opened bar grows from where the mic is. Voice/Forge code untouched.
+  - **Other tabs**: headings, text and buttons centred; Your clips lists Projects first ("No projects" when empty); smaller buttons; dropdown arrows centred.
+  - **Own files**: Teach > "Add my own" takes a .zip, picture, gif, video or sound from your PC (`packs.add_local`, same safe sorting; rule-based, not AI vision).
+  - **Legal**: pages no longer need your name, email or address: they name the open-source project and point to the public GitHub issues page. Not legal advice; a lawyer should still read them if you start selling.
+  - **Tests**: `tests/test_v025_timeline.py`; browser mocks mock32-36.
+  - **Honest limits**: real Windows window buttons and code signing untested; effect previews are CSS look-alikes of the ffmpeg filters; transitions are dips, not true cross-fades; the "AI analysis" of uploads is rule-based.
+
 *(Add a new line here every time something changes.)*
 
 ---

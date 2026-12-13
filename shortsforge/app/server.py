@@ -961,6 +961,8 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                 try:
                     if action == "scan":
                         return self._json({"pack": packs.add_pack(state.out_dir, payload.get("url"))})
+                    if action == "local":                # v0.25: your own file or zip from this computer
+                        return self._json({"pack": packs.add_local(state.out_dir, payload.get("path"))})
                     if action == "detail":
                         return self._json({"pack": packs.detail(state.out_dir, payload.get("id", ""))})
                     if action == "send":

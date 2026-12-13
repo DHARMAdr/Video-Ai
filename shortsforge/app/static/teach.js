@@ -181,6 +181,13 @@
     try { const r = await SF.api('/api/packs', { action: 'scan', url }); $('#packMsg').textContent = 'Found ' + r.pack.items.length + ' files you can use or look at. Press "Send to editor" to add them to the Library.'; await packs(); }
     catch (e) { $('#packMsg').textContent = e.message; } finally { b.disabled = false; }
   });
+  // v0.25: add your own file or zip (same safe sorting as a repo; nothing is run).
+  $('#packLocal').addEventListener('click', async () => {
+    const path = $('#packFile').value.trim(); if (!path) return SF.toast('Type or paste the path of your file first.');
+    const b = $('#packLocal'); b.disabled = true; $('#packMsg').textContent = 'Looking at your file...';
+    try { const r = await SF.api('/api/packs', { action: 'local', path }); $('#packMsg').textContent = 'Found ' + r.pack.items.length + ' item(s). Press "Send to editor" to add them to the Library.'; await packs(); }
+    catch (e) { $('#packMsg').textContent = e.message; } finally { b.disabled = false; }
+  });
   $('#packList').addEventListener('click', async e => {
     const b = e.target.closest('[data-pk]'); if (!b) return; const id = b.closest('.pack').dataset.id;
     try {

@@ -140,8 +140,15 @@
   .tlwrap.dragging .newzone { display: flex; }
   .newzone.drop { background: color-mix(in srgb, var(--accent, #8d78f6) 18%, transparent); }
   .endmark { position: absolute; top: 23px; bottom: 0; width: 0; border-left: 2px dashed #ffb36a; z-index: 3; pointer-events: none; }
-  .endmark span { position: absolute; top: 2px; left: 4px; background: #ffb36a; color: #1b1100; font-size: 9px; padding: 1px 5px; border-radius: 3px; white-space: nowrap; }
-  .tlwrap > .tl { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 0; max-height: none; background: transparent; overflow-x: auto; overflow-y: hidden; align-self: flex-start; }
+  .endarrow { position: absolute; top: 9px; left: -7px; width: 12px; height: 14px; cursor: ew-resize; pointer-events: auto; background: #ffb36a; clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); touch-action: none; }
+  .endmark.manual .endarrow { background: #ffd08a; }
+  .tlwrap > .tl { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 0; max-height: none; background: transparent; overflow-x: auto; overflow-y: hidden; align-self: flex-start; scrollbar-width: none; }
+  .tlwrap > .tl::-webkit-scrollbar { display: none; height: 0; }   /* v0.25: the bar is hidden; drag, wheel, touch or arrow keys scroll */
+  .rlabel { position: sticky; left: 4px; z-index: 5; font-style: normal; font-size: 10px; color: var(--muted, #8aa); padding: 0 6px; background: var(--panel); pointer-events: none; }
+  .zoombox { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; vertical-align: middle; }
+  .zoombox .zi { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; }
+  .zoombox input[type=range] { width: 110px; margin: 0; align-self: center; vertical-align: middle; }
+  .zoombox button.ico { margin: 0; }
   .tlheads { flex: 0 0 132px; background: var(--panel); border-right: 1px solid var(--rule); z-index: 2; }
   .thspace { height: 23px; box-sizing: border-box; border-bottom: 1px solid var(--rule); }
   .thead { box-sizing: border-box; display: flex; align-items: center; gap: 1px; padding: 0 2px 0 5px; border-bottom: 1px solid var(--rule); font-size: 11px; cursor: pointer; overflow: hidden; color: var(--muted); }
@@ -385,6 +392,8 @@
   .dock.mini .dockfold, .dock.mini #dockFold { background: none !important; border: 0 !important; box-shadow: none !important; padding: 2px; min-width: 0; opacity: .8; }
   .dock.mini #dockInput, .dock.mini form .primary { display: none; }
   .dock.mini .reply, .dock.mini .hist { display: none; }
+  .dock[data-movable] #dockMic, .dock[data-movable] #dockFold { cursor: grab; touch-action: none; }
+  .dock.mini { touch-action: none; }
   .composer.mini textarea, .composer.mini .primary { display: none; }
   .composer.mini { justify-content: flex-end; }
   body.hasdock .view { padding-bottom: 130px; }
@@ -639,6 +648,8 @@
   .libgrid { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; scrollbar-width: thin; }
   .libgrid .chip { flex: none; min-width: 96px; max-width: 160px; height: 66px; flex-direction: column; justify-content: center; text-align: center; white-space: normal; font-size: 12.5px; line-height: 1.2; padding: 6px 8px; }
   .libgrid .chip svg.i { width: 22px; height: 22px; }
+  .libgrid .chip.picchip { min-width: 0; width: 52px; height: 42px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; }   /* v0.25: small picture, no label (the name is the hover title) */
+  .libgrid .chip.picchip svg.lico { width: 44px; height: 33px; display: block; }
   svg.i { width: 18px; height: 18px; flex: none; }
   button[data-icon], .tool { display: inline-flex; align-items: center; gap: 7px; }
   button.ico { width: 38px; min-width: 38px; padding: 0; justify-content: center; }
@@ -795,6 +806,79 @@
   #results .head .row, #results .actions { flex-wrap: wrap; }
 
   /* Inspector groups (Transform / Compositing / Video effects / Clip properties) */
+
+
+
+  /* ===== v0.25: everything centred, smaller buttons in Your clips, dropdown arrows centred ===== */
+  button, .btn, a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-align: center; line-height: 1.15; }
+  button svg.i, .btn svg.i { flex: none; display: block; margin: 0; }
+  select { -webkit-appearance: none; appearance: none; text-align: center; text-align-last: center; padding-left: 26px; padding-right: 26px;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>");
+    background-repeat: no-repeat; background-position: right 9px center; background-size: 12px 12px; }
+  .ebar select, .eside select { text-align: left; text-align-last: left; padding-left: 8px; padding-right: 24px; }
+  .view > h1, .view h1, .view > div > h1, .view .lead, .view > p.lead { text-align: center; }
+  .view .lead { margin-left: auto; margin-right: auto; max-width: 64ch; }
+  #view-clips h1, #view-clips .lead, #view-teach h1, #view-teach .lead, #view-create h1 { text-align: center; }
+  #view-teach .card > h2, #view-teach .card > h3, #view-teach section > h2, #view-create .card > h2, #view-clips .card > h2 { text-align: center; }
+  #view-teach .card > .hint, #view-teach .card > p { text-align: center; margin-left: auto; margin-right: auto; max-width: 70ch; }
+  #view-teach .card .row, #view-teach .card .wrap, #view-clips .pickbar, #view-clips .card .wrap { justify-content: center; }
+  #recent, .recent { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  #view-teach, #view-create > .card, #clipsList { text-align: center; }
+  #view-teach input[type=text], #view-teach textarea, #view-create input[type=text] { text-align: left; }
+  #view-teach .card, #view-teach section { display: grid; justify-items: center; gap: 8px; }
+  #view-teach .wrap, #view-teach .row { justify-content: center; }
+  #view-teach .card > input, #view-teach .card > .wrap, #view-teach section > input { width: min(720px, 100%); }
+  #view-clips button, #view-teach button { height: 30px; padding: 0 12px; font-size: 13px; }
+  #view-clips .recent button { height: auto; min-height: 36px; padding: 6px 14px; flex-direction: column; gap: 1px; }
+  #view-clips select, #view-teach select { height: 30px; min-height: 0; font-size: 13px; width: auto; min-width: 120px; }
+  #view-clips input[type=text], #view-clips input[type=number] { height: 30px; min-height: 0; font-size: 13px; text-align: center; }
+  #view-clips .pickbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+  #view-clips .pickbar .pickrange { display: inline-flex; gap: 4px; align-items: center; }
+  .check { justify-content: center; }
+  .secthead { text-align: center; font-size: 14px; margin: 10px 0 6px; }
+  label.chk, .chk { display: inline-flex; align-items: center; gap: 6px; }
+  .check input, .chk input[type=checkbox] { margin: 0; flex: none; }
+  /* ===== end v0.25 centring ===== */
+  /* ===== v0.25: panel chrome = one floating bar outside the panel + four invisible border strips ===== */
+  .dpanel > .pgrip { display: none !important; }
+  #pbar { position: fixed; z-index: 60; display: flex; align-items: center; gap: 6px; padding: 2px 4px; background: var(--panel, #111c22); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+  #pbar[hidden] { display: none; }
+  #pbar .pb { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; min-width: 22px; padding: 0; margin: 0; line-height: 0; border: 0; background: none; color: var(--muted); border-radius: 5px; cursor: pointer; }
+  #pbar .pb.drag { cursor: grab; touch-action: none; }
+  #pbar .pb:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 14%, transparent); }
+  #pbar .pb svg.i { width: 14px; height: 14px; display: block; margin: 0; }
+  .pedge { position: absolute; z-index: 4; background: transparent; touch-action: none; }
+  .pedge.n, .pedge.s { left: 6px; right: 6px; height: 6px; cursor: ns-resize; } .pedge.n { top: 0; } .pedge.s { bottom: 0; }
+  .pedge.e, .pedge.w { top: 6px; bottom: 6px; width: 6px; cursor: ew-resize; } .pedge.e { right: 0; } .pedge.w { left: 0; }
+  .pedge:hover { background: color-mix(in srgb, var(--leader, #f2c230) 55%, transparent); }
+  body.panels-locked .pedge, body.panels-locked #pbar { display: none !important; }
+  .dpanel.collapsed { max-height: 34px !important; overflow: hidden !important; height: auto !important; }
+  .dpanel.collapsed .pedge { display: none; }
+  /* ===== end v0.25 panel chrome ===== */
+  /* ===== v0.25: compact inspector, one-line tabs, centre guide, video + properties above it ===== */
+  .itabs { flex-wrap: nowrap; gap: 0 10px; overflow-x: auto; scrollbar-width: none; }
+  .itabs::-webkit-scrollbar { display: none; }
+  .itabs button { font-size: 11px; padding: 2px 0; white-space: nowrap; flex: none; }
+  .eside { font-size: 11.5px; }
+  .eside label, .eside .hint, .eside legend { font-size: 10.5px; margin: 0; line-height: 1.2; }
+  .eside input:not([type=checkbox]):not([type=range]), .eside select, .eside textarea { font-size: 11.5px; padding: 2px 5px; min-height: 0; height: 24px; }
+  .eside textarea { height: auto; }
+  .eside button { font-size: 11px; padding: 2px 8px; min-height: 0; }
+  .eside .isec { gap: 4px; }
+  .eside .isec > .grid4, .eside .grid4 { gap: 4px 6px; }
+  .eside .row, .eside .fromto { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .eside .fromto input, .eside .row input[type=number] { width: 64px; flex: none; }
+  .eside .stack { gap: 4px; }
+  .eside h2, .eside h3 { font-size: 12px; margin: 0 0 2px; }
+  .eguide { height: 0; border-top: 2px solid var(--leader, #f2c230); opacity: .8; margin: 0; width: 100%; position: relative; z-index: 2; }
+  .eguide::after { content: ""; position: absolute; left: 50%; top: -5px; width: 8px; height: 8px; background: var(--leader, #f2c230); transform: translateX(-50%) rotate(45deg); }
+  #view-editor .emain { height: clamp(280px, 40vh, 460px); margin: 6px 0 0; overflow: hidden; align-items: stretch; }
+  #view-editor .emain > .eleft { min-height: 0; overflow-y: auto; scrollbar-width: none; }
+  #view-editor .emain > .eleft::-webkit-scrollbar { display: none; }
+  #view-editor .emain .estage { --box: calc(clamp(280px, 40vh, 460px) - 130px); }
+  #view-editor .emain > .eside { min-height: 0; overflow-y: auto !important; max-height: 100% !important; scrollbar-width: none; }
+  #view-editor .emain > .eside::-webkit-scrollbar { display: none; }
+  /* ===== end v0.25 inspector ===== */
   .eside > #eInspector > h2 { font-size: 15px; margin: 0 0 6px; }
   /* v0.24: fixed, borderless tabs on top of the Settings panel (like CapCut). Only the chosen tab's controls show. */
   .itabs { display: flex; flex-wrap: wrap; gap: 2px 14px; border: 0; padding: 0 0 4px; }
@@ -1193,6 +1277,7 @@
           </div>
         </div>
       </div>
+      <div class="eguide" id="eGuide" aria-hidden="true" title="Everything above this line is the player and its properties; the Library, tools and timelines are below it"></div>
       <div class="wrap elib" id="eLib" aria-label="Library">
         <div class="libtabs" role="tablist">
           <button type="button" role="tab" data-lib="looks" data-icon="wand-sparkles" data-tip="Ready-made looks for the selected piece">Looks</button>
@@ -1251,6 +1336,8 @@
           <button type="button" class="ico" id="eZoomIn" data-icon="plus" data-tip="Zoom the timeline in" data-key="Ctrl+=">Zoom in</button>
         </span>
         <button type="button" class="ico" id="eZoomFit" data-icon="maximize-2" data-tip="Fit the whole timeline" data-key="Shift+Z">Fit</button>
+        <button type="button" class="ico" id="eCollapse" data-icon="minimize-2" data-tip="Collapse: close all gaps on the chosen rows (click a row title first)">Collapse</button>
+        <button type="button" class="ico" id="eExpand" data-icon="chevrons-right" data-tip="Expand: open a 3 minute gap before each clip on the chosen rows (5 minutes when there are more than 20 clips)">Expand</button>
         <button type="button" class="quiet ico" id="eNew" data-icon="eraser" data-tip="Clear everything on the timeline" data-key="Ctrl+N">Clear all</button>
         <span id="eTotal" class="hint" style="margin:0"></span>
       </div>
@@ -1364,6 +1451,7 @@
         <h2>Effect packs from GitHub</h2>
         <p class="hint" style="margin:0">Paste the link of an open-source repo (flame effects, stickers, sounds). The app downloads it as a zip, looks inside, sorts the files and lets you send the usable ones to the editor Library. Code in the repo is never run.</p>
         <div class="wrap"><input type="text" id="packUrl" size="44" placeholder="https://github.com/owner/repo" aria-label="GitHub repo link"><button type="button" id="packScan" data-icon="search">Look inside</button></div>
+        <div class="wrap"><input type="text" id="packFile" size="44" placeholder="Or the path of your own .zip, picture, gif or video" aria-label="Path of your own effect file"><button type="button" id="packLocal" data-icon="folder-open">Add my own</button></div>
         <p class="hint" id="packMsg" role="status" style="margin:0"></p>
         <div id="packList" class="stack"></div>
       </section>
@@ -1404,9 +1492,10 @@
     <section class="view" id="view-clips" hidden>
       <div id="clipsList">
         <h1>Your clips</h1>
-        <p class="lead">Open an earlier project to watch, trim or re-export its shorts.</p>
+        <p class="lead">Projects come first. Open one to watch, trim or re-export its shorts and edits.</p>
+        <h2 class="secthead" id="projHead">Projects</h2>
         <div id="recent" class="recent"></div>
-        <p id="noProjects" class="hint" hidden>Nothing here yet. Make your first shorts in the Create tab.</p>
+        <p id="noProjects" class="hint" hidden>No projects</p>
       </div>
       <div id="results" hidden></div>
     </section>
@@ -2707,6 +2796,51 @@
     foldBar(el, btn, saved);
     btn.addEventListener('click', () => foldBar(el, btn, !el.classList.contains('mini')));
   });
+
+  // ---- v0.25: the microphone + "show command bar" arrow are ONE unit you can drag anywhere ------------------
+  // WHY: collapsed at the bottom it covered content. HOW: pointer-drag the mic (or the arrow); its centre is saved as a
+  // fraction of the window (so it survives resizing). When the bar is opened it grows from where the mic sits.
+  // It only moves a box on screen: Forge, the voice code and the server are not touched.
+  // HOW TO IMPROVE: snap to the nearest edge, or add a "reset position" item to the Panels list.
+  (() => {
+    const dock = $('#dock'); if (!dock) return;
+    let pos = null; try { pos = JSON.parse(localStorage.getItem('sf.dockpos') || 'null'); } catch (e) { pos = null; }
+    const place = () => {
+      const st = dock.style;
+      if (!pos) { st.left = st.top = st.right = st.bottom = st.width = ''; return; }      // never moved: the CSS default (bottom right when small)
+      const cx = pos.fx * innerWidth, cy = pos.fy * innerHeight;
+      if (dock.classList.contains('mini')) {
+        st.width = 'auto'; st.right = 'auto'; st.bottom = 'auto';
+        st.left = Math.max(4, Math.min(innerWidth - 74, cx - 23)) + 'px'; st.top = Math.max(4, Math.min(innerHeight - 54, cy - 23)) + 'px';
+      } else {                                                       // open: the bar grows to the right of the mic, which stays where it is
+        const w = Math.min(900, innerWidth - 24);
+        st.width = w + 'px'; st.right = 'auto'; st.top = 'auto'; st.maxWidth = 'none';
+        st.left = Math.max(12, Math.min(innerWidth - w - 12, cx - 30)) + 'px'; st.bottom = Math.max(12, innerHeight - (cy + 26)) + 'px';
+      }
+    };
+    let drag = null, moved = false;
+    dock.addEventListener('pointerdown', e => {
+      const handle = e.target.closest('#dockMic, #dockFold') || (dock.classList.contains('mini') && e.target.closest('form') && !e.target.closest('input'));
+      if (!handle || e.button !== 0) return;
+      drag = { px: e.clientX, py: e.clientY }; moved = false;
+    });
+    addEventListener('pointermove', e => {
+      if (!drag) return;
+      if (!moved && Math.hypot(e.clientX - drag.px, e.clientY - drag.py) < 6) return;
+      moved = true; e.preventDefault();
+      pos = { fx: Math.max(0.01, Math.min(0.99, e.clientX / innerWidth)), fy: Math.max(0.02, Math.min(0.98, e.clientY / innerHeight)) };
+      place();
+    });
+    addEventListener('pointerup', () => {
+      if (drag && moved) { try { localStorage.setItem('sf.dockpos', JSON.stringify(pos)); } catch (e) { /* ignore */ } }
+      drag = null;
+    });
+    // a drag must not count as a click (it would start the microphone or open the bar by accident)
+    dock.addEventListener('click', e => { if (moved) { e.stopImmediatePropagation(); e.preventDefault(); moved = false; } }, true);
+    new MutationObserver(place).observe(dock, { attributes: true, attributeFilter: ['class'] });
+    addEventListener('resize', place); place();
+    $('#dock').dataset.movable = '1';
+  })();
 
   // ---- Pop-ups close when you click outside them ----------------------------------------------------
   // Why: floating panels (settings, shortcuts, Forge text-to-speech...) should not trap the user.

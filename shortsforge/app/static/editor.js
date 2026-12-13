@@ -202,8 +202,9 @@
         } else if (!playing || s.freeze || s.reverse || Math.abs(video.currentTime - want) > 0.3) video.currentTime = want;
         const k = valueAt(s, into, { zoom: s.zoom, pan_x: s.pan_x, pan_y: s.pan_y });
         const fx = effectLook(s.effect, into);                         // v0.24: every effect now shows in the preview, not only after export
-        video.style.filter = `${CSS[s.filter] || ''} brightness(${1 + s.brightness}) contrast(${s.contrast}) saturate(${s.saturation}) ${fx.filter}`;
-        video.style.transform = `scale(${(s.mirror ? -1 : 1) * k.zoom * fx.zoom}, ${k.zoom * fx.zoom}) rotate(${s.rotate + fx.rotate}deg) translate(${fx.dx}px, ${fx.dy}px)`;
+        const fp = fxPreview(now);                                     // v0.25: Library clips on their own rows
+        video.style.filter = `${CSS[s.filter] || ''} brightness(${1 + s.brightness}) contrast(${s.contrast}) saturate(${s.saturation}) ${fx.filter} ${fp.filter}`;
+        video.style.transform = `scale(${(s.mirror ? -1 : 1) * k.zoom * fx.zoom * fp.zoom}, ${k.zoom * fx.zoom * fp.zoom}) rotate(${s.rotate + fx.rotate + fp.rotate}deg) translate(${fx.dx + fp.dx}px, ${fx.dy + fp.dy}px)`;
         paintVignette(s.effect === 'vignette' || s.effect === 'film grain' || s.effect === 'vhs' ? s.effect : '');
         video.style.objectFit = line.fit === 'crop' ? 'cover' : 'contain';
         video.style.objectPosition = `${50 + 50 * k.pan_x}% ${50 + 50 * k.pan_y}%`;
@@ -273,7 +274,7 @@
         el.dataset.k = 'o'; el.dataset.i = i; shown.push(el);
       });
       line.texts.forEach((t, i) => {
-        if (now < t.start || now > t.end) return;
+        if (t.fx || now < t.start || now > t.end) return;
         if ((trkOf('t', t) || {}).hidden) return;
         const el = element('text' + i, () => document.createElement('div'));
         el.className = 'etext'; if (el.contentEditable !== 'true') el.textContent = t.text;
@@ -357,7 +358,7 @@
     for (const k of ['t', 'o', 'a']) line[LIST[k]].forEach((item, i) => { if (item.track === T.id) list.push({ k, i, item }); });
     list.sort((p, q) => p.item.start - q.item.start);
     const until = x => x.k === 'a' ? Math.min(x.item.end, Math.max(total(), x.item.start + 1)) : x.item.end;
-    const label = x => x.k === 't' ? x.item.text : x.k === 'o' ? (x.item.kind === 'sticker' ? x.item.source : name(x.item.source)) : name(x.item.path);
+    const label = x => x.k === 't' ? (x.item.fx ? x.item.fx.label : x.item.text) : x.k === 'o' ? (x.item.kind === 'sticker' ? x.item.source : name(x.item.source)) : name(x.item.path);
     const ends = [];
     const html = list.map(x => {
       let row = ends.findIndex(end => end <= x.item.start + 0.001);
@@ -404,8 +405,11 @@
       heads.push(headHtml(T, h));
     });
     const zone = '<div class="track newzone" data-tr="__new__" style="height:34px"><span>Drop here to make a new row</span></div>';
-    const cEnd = contentEnd(), endMark = cEnd === null ? '' : `<div class="endmark" style="left:${cEnd * pps}px" title="The result ends here: the hidden main video is not exported"><span>Export ends here</span></div>`;
-    tracks.innerHTML = `<div class="ruler">${ruler}</div>${mark}${endMark}` + rows.join('') + zone + '<div class="playhead"></div>';
+    // v0.25: the end marker. The yellow line stays; the words are gone. A small arrow in the ruler can be dragged to
+    // make the result longer (empty space is added) or shorter. line.end_at = 0 means "automatic" (follow the content).
+    const cEnd = contentEnd(), autoEnd = cEnd === null ? total() : cEnd, endAt = line.end_at > 0 ? line.end_at : autoEnd;
+    const endMark = endAt > 0 ? `<div class="endmark${line.end_at > 0 ? ' manual' : ''}" style="left:${endAt * pps}px"><b class="endarrow" title="Drag left or right to shorten or lengthen the result. Double-click to follow the clips again."></b></div>` : '';
+    tracks.innerHTML = `<div class="ruler"><em class="rlabel">Timeline</em>${ruler}</div>${mark}${endMark}` + rows.join('') + zone + '<div class="playhead"></div>';
     $('#eHeads').innerHTML = '<div class="thspace"></div>' + heads.join('') + '<div class="thead newzone" style="height:34px" aria-hidden="true"></div>';
     { const set = (id, t) => { const el = $(id); if (el) el.textContent = t; };
       set('#eMInfo', `${line.aspect} · ${line.resolution || 1080}p · ${line.fps || 30} fps`); }
@@ -457,9 +461,25 @@
   }
   const timeAt = e => Math.max(0, (e.clientX - tracks.getBoundingClientRect().left) / pps);
 
+  // Dragging the end arrow: writes line.end_at (seconds). Near the automatic end it snaps back to 0 = automatic.
+  function endDrag(e) {
+    e.preventDefault(); e.stopPropagation();
+    const mark = tracks.querySelector('.endmark'); let started = false;
+    const autoEnd = () => { const c = contentEnd(); return c === null ? total() : c; };
+    const move = ev => {
+      if (!started) { remember(); started = true; }
+      const t = Math.max(0.5, snapTo(timeAt(ev)));
+      line.end_at = Math.abs(t - autoEnd()) < 0.15 ? 0 : round(t);
+      if (mark) { mark.style.left = (line.end_at > 0 ? line.end_at : autoEnd()) * pps + 'px'; mark.classList.toggle('manual', line.end_at > 0); }
+    };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); if (started) changed(); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  }
+  tracks.addEventListener('dblclick', e => { if (e.target.closest('.endarrow') && line.end_at > 0) edit(() => { line.end_at = 0; }); });
   tracks.addEventListener('pointerdown', e => {
     const el = e.target.closest('.item');
     if (e.button === 2) return;                  // right-click opens the menu (see "right-click menu" below)
+    if (e.target.closest('.endarrow')) { endDrag(e); return; }
     if (!el) { emptyDown(e); return; }           // ruler: move the playhead. Empty space: click clears, drag draws a selection box.
     e.preventDefault();
     const k = el.dataset.k, i = +el.dataset.i, item = line[LIST[k]][i], edge = e.target.closest('i');
@@ -779,8 +799,24 @@
   });
   scroller.addEventListener('wheel', e => {
     if (e.ctrlKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2); }
-    else if (e.altKey) { e.preventDefault(); scroller.scrollLeft += e.deltaY; }
+    else { e.preventDefault(); scroller.scrollLeft += (e.deltaX || e.deltaY); }   // v0.25: plain wheel scrolls sideways (the bar is hidden)
   }, { passive: false });
+  // Arrow keys scroll after you click the ruler (the ruler keeps focus-like state in `rulerKeys`).
+  let rulerKeys = false;
+  tracks.addEventListener('pointerdown', e => { rulerKeys = !!e.target.closest('.ruler'); }, true);
+  addEventListener('keydown', e => {
+    if (!rulerKeys || !['ArrowLeft', 'ArrowRight'].includes(e.key) || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || ''))) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); e.stopImmediatePropagation(); scroller.scrollLeft += (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 600 : 120);
+  }, true);
+  // Drag the empty space right-to-left (or touch-swipe) to scroll. A click without moving still clears the selection (handled by emptyDown).
+  scroller.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('.item, .ruler, .endarrow, button, input')) return;
+    const x0 = e.clientX, s0 = scroller.scrollLeft; let moved = false;
+    const mv = ev => { if (Math.abs(ev.clientX - x0) > 4) moved = true; if (moved) scroller.scrollLeft = s0 - (ev.clientX - x0); };
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  });
 
   // ---- Library panel (like CapCut's left panel): click an item to use it ------------------------------------
   // WHY: choosing from small drop-downs is slow. Here every look, filter, effect, text style, sticker and
@@ -796,20 +832,52 @@
     ? { label: shortName(p.name), thumb: fileUrl(p.path), tip: 'From pack ' + p.pack + ': ' + p.name, run: () => addLayer('image', p.path, { scale: 0.3 }) }
     : kind === 'video' ? { label: shortName(p.name), icon: 'sparkles', tip: 'From pack ' + p.pack + ': ' + p.name + ' (added on top at the red line)', run: async () => { try { const info = await probe(p.path); addLayer('video', info.path, { end: round(now + Math.min(info.duration, 6)), scale: 1 }); } catch (e) { SF.toast(e.message); } } }
     : { label: shortName(p.name), icon: 'music', tip: 'From pack ' + p.pack + ': ' + p.name + ' (added as a sound)', run: () => edit(() => { line.audio.push({ path: p.path, start: round(now), end: END, src_start: 0, volume: 1, fade_in: 0, fade_out: 0, track: dest('a', now, Math.max(1, total() - now)) }); sel = { k: 'a', i: line.audio.length - 1 }; }) });
+  // v0.25: a Library look / filter / effect / transition becomes its OWN clip on its OWN row at the red line.
+  // It lasts 3 seconds (drag its edges to change that), acts on the picture while it is on, and shows in the preview.
+  // It is stored as a text item with an empty text and an `fx` dict, so move / cut / copy / delete / undo all just work.
+  const FX_SECONDS = 3;
+  function addFx(label, props) {
+    edit(() => {
+      const at = round(now), b = at + FX_SECONDS;
+      let row = line.tracks.find(t => t.id !== 'main' && !t.locked && line.texts.some(x => x.track === t.id) &&
+        line.texts.every(x => x.track !== t.id || x.fx) && rowFree(t, at, b));
+      if (!row) { row = newTrack('t', 'end'); row.name = 'Effects'; }
+      line.texts.push({ text: '', start: at, end: round(b), x: 0.5, y: 0.5, size: 20, color: '#ffffff', style: 'plain', anim: 'none', track: row.id,
+        fx: { label, filter: 'none', effect: 'none', transition: 'none', brightness: 0, contrast: 1, saturation: 1, ...props } });
+      sel = { k: 't', i: line.texts.length - 1 }; extra.clear();
+    });
+    SF.toast(label + ' added on its own row at the red line. Drag its edges to make it longer or shorter.');
+  }
+  // What the active fx clips do to the preview picture right now (the CSS stand-ins of the export filters).
+  function fxPreview(t) {
+    const out = { filter: '', zoom: 1, rotate: 0, dx: 0, dy: 0 };
+    line.texts.forEach(x => {
+      if (!x.fx || t < x.start || t > x.end || (trkOf('t', x) || {}).hidden) return;
+      const f = x.fx, into = t - x.start;
+      if (f.transition && f.transition !== 'none') {
+        const mid = (x.start + x.end) / 2, half = Math.max((x.end - x.start) / 2, 0.05), a = Math.max(0, 1 - Math.abs(t - mid) / half);
+        out.filter += f.transition === 'fadewhite' ? ` brightness(${1 + 3 * a})` : ` brightness(${1 - a})`;
+      }
+      out.filter += ` ${CSS[f.filter] || ''} brightness(${1 + (f.brightness || 0)}) contrast(${f.contrast || 1}) saturate(${f.saturation || 1})`;
+      const e = effectLook(f.effect || 'none', into);
+      out.filter += ' ' + e.filter; out.zoom *= e.zoom; out.rotate += e.rotate; out.dx += e.dx; out.dy += e.dy;
+    });
+    return out;
+  }
   const LIB = {
     // Media: only videos used in your sequences (they still exist). A small picture + a short name (15 letters);
     // the full name shows when you hover.
     media: () => [...packOf('audio'), ...knownVideos.map(v => ({ label: shortName(v.name), thumb: '/api/thumb?path=' + encodeURIComponent(v.path) + '&t=' + encodeURIComponent(SF.token),
       tip: v.name + (v.sequence ? ' (in ' + v.sequence + ')' : '') + ' - click to add to the timeline', icon: 'film', run: () => add(v.path) }))],
-    looks: () => Object.keys(LOOKS).map(n => ({ label: n, icon: 'wand-sparkles', tip: 'Apply this look', run: () => edit(() => piecesToChange().forEach(g => Object.assign(g, LOOKS[n]))) })),
-    text: () => Object.keys(TITLES).map(n => ({ label: n, icon: 'type', tip: 'Add text in this style at the red line',
+    looks: () => Object.keys(LOOKS).map(n => ({ label: n, icon: 'wand-sparkles', tip: n + ' (look)', kind: 'looks', extra: LOOKS[n], run: () => addFx(n, LOOKS[n]) })),
+    text: () => Object.keys(TITLES).map(n => ({ label: n, icon: 'type', tip: n + ' (text style)', kind: 'text', extra: TITLES[n],
       run: () => edit(() => { line.texts.push({ text: 'Your text', start: round(now), end: round(now + 3), x: 0.5, ...TITLES[n], y: TITLES[n].y, track: dest('t') }); sel = { k: 't', i: line.texts.length - 1 }; }) })),
     stickers: () => [...packOf('image', 'stickers'), ...(choices ? choices.stickers : []).map(n => ({ label: n, icon: 'smile', tip: 'Add this shape', run: () => addLayer('sticker', n, { scale: 0.25 }) })),
       ...EMOJI.map(ch => ({ label: ch, emoji: true, tip: 'Add this sticker', run: () => addLayer('sticker', 'emoji:' + ch, { scale: 0.25 }) })),
       ...(choices && choices.my_stickers || []).map(p => ({ label: shortName(name(p)), thumb: fileUrl(p), tip: 'Your own sticker: ' + name(p), run: () => addLayer('image', p, { scale: 0.25 }) }))],
-    filters: () => (choices ? choices.filters : []).map(n => ({ label: n, icon: 'palette', tip: 'Use this filter', run: () => edit(() => piecesToChange().forEach(g => { g.filter = n; })) })),
-    effects: () => [...packOf('video'), ...(choices ? choices.effects : []).map(n => ({ label: n, icon: 'sparkles', tip: 'Use this effect', run: () => edit(() => piecesToChange().forEach(g => { g.effect = n; })) }))],
-    transitions: () => (choices ? choices.transitions : []).map(n => ({ label: n, icon: 'blend', tip: 'Use this transition between pieces', run: () => edit(() => { line.transition.type = n; }) })),
+    filters: () => (choices ? choices.filters : []).map(n => ({ label: n, icon: 'palette', tip: n + ' (filter)', kind: 'filters', run: () => addFx(n, { filter: n }) })),
+    effects: () => [...packOf('video'), ...(choices ? choices.effects : []).map(n => ({ label: n, icon: 'sparkles', tip: n + ' (effect)', kind: 'effects', run: () => addFx(n, { effect: n }) }))],
+    transitions: () => (choices ? choices.transitions : []).map(n => ({ label: n, icon: 'blend', tip: n + ' (transition)', kind: 'transitions', run: () => addFx(n, { transition: n }) })),
   };
   // 15 characters at most, spaces included; longer names end with "..." (still 15 in total)
   const shortName = n => { const t = String(n || ''); return t.length > 15 ? t.slice(0, 12) + '...' : t; };
@@ -819,6 +887,7 @@
     libItems = LIB[libTab]();
     $('#eLibGrid').innerHTML = libItems.length ? libItems.map((it, i) => it.emoji ? `<button type="button" class="chip emojichip" data-i="${i}" title="${esc(it.tip)}" aria-label="Sticker ${esc(it.label)}">${esc(it.label)}</button>` : it.thumb
         ? `<button type="button" class="chip thumbchip" data-i="${i}" title="${esc(it.tip)}"><img src="${it.thumb}" alt="" loading="lazy" width="64" height="36"><span>${esc(it.label)}</span></button>`
+        : it.kind && SF.libIcon ? `<button type="button" class="chip picchip" data-i="${i}" title="${esc(it.tip)}" aria-label="${esc(it.tip)}">${SF.libIcon(it.kind, it.label, it.extra)}</button>`
         : `<button type="button" class="chip" data-i="${i}" data-icon="${it.icon}" data-tip="${esc(it.tip)}">${esc(it.label)}</button>`).join('')
       : '<span class="hint">Nothing here yet. Add a video to a sequence and it shows up here.</span>';
   }
@@ -834,11 +903,44 @@
   // HOW: the heads column (left of the timeline) holds the buttons. Everything is stored in line.tracks (see top).
   // To improve: drag the heads to reorder rows; per-track colour; a volume line drawn on sound clips.
   const heads = $('#eHeads');
+  // v0.25: rows picked by clicking their titles. selectRows() turns them into a normal clip selection, so Delete, Copy, Ctrl+G etc. just work.
+  const pickedRows = new Set();
+  function selectRows() {
+    const all = everyItem().filter(x => pickedRows.has(x.k === 'v' ? 'main' : (x.item.track || '')));
+    extra.clear(); sel = null;
+    all.forEach((x, n) => { if (n === 0) sel = { k: x.k, i: x.i }; else extra.add(x.item); });
+    draw();
+  }
+  // Collapse = close every gap on the chosen rows (clips follow each other). Expand = open a gap before each clip
+  // (3 minutes, or 5 minutes when the row holds more than 20 clips). Both are ONE undo step. The main row is already gap-free.
+  function rowsToShape() { const ids = pickedRows.size ? [...pickedRows] : [activeTrack]; return ids.filter(id => id !== 'main' && trk(id) && !trk(id).locked); }
+  function reshape(mode) {
+    const ids = rowsToShape();
+    if (!ids.length) return SF.toast('Click a row title first (Ctrl+click for more rows). The main row has no gaps to change.');
+    edit(() => ids.forEach(id => {
+      const items = ['o', 't', 'a'].flatMap(k => line[LIST[k]]).filter(x => (x.track || '') === id).sort((a, b) => a.start - b.start);
+      const gap = items.length > 20 ? 300 : 180;
+      let at = 0;
+      items.forEach(x => {
+        const len = x.end < END ? x.end - x.start : null;
+        x.start = round(mode === 'collapse' ? at : at + gap);
+        if (len !== null) x.end = round(x.start + len);
+        at = len !== null ? x.end : x.start + 1;
+      });
+    }));
+    SF.toast(mode === 'collapse' ? 'Gaps closed. Undo (Ctrl+Z) brings them back.' : 'Gaps added. Undo (Ctrl+Z) brings them back.');
+  }
+  { const c = $('#eCollapse'), x = $('#eExpand'); if (c) c.addEventListener('click', () => reshape('collapse')); if (x) x.addEventListener('click', () => reshape('expand')); }
   heads.addEventListener('click', e => {
     const head = e.target.closest('.thead'); if (!head || e.target.closest('input')) return;
     const T = trk(head.dataset.tr), b = e.target.closest('[data-ta]');
     if (!T) return;
-    if (!b) { activeTrack = T.id; return paintHeads(); }          // only repaint the highlight: rebuilding would swallow a double click
+    if (!b) {                                                        // v0.25: a click on the name picks the whole row; Ctrl/Shift+click adds more rows
+      activeTrack = T.id;
+      if (e.ctrlKey || e.metaKey || e.shiftKey) { if (pickedRows.has(T.id)) pickedRows.delete(T.id); else pickedRows.add(T.id); } else { pickedRows.clear(); pickedRows.add(T.id); }
+      selectRows(); return paintHeads();
+    }
+    // (old note) only repaint the highlight: rebuilding would swallow a double click
     const what = b.dataset.ta;
     if (what === 'menu') { activeTrack = T.id; return trackMenu(T, b); }
     activeTrack = T.id;
@@ -1139,10 +1241,10 @@
   const GROUPS = [
     ['transform', 'Transform', /^(zoom|pan_x|pan_y|rotate|x|y|size|scale|width|height|crop\w*|flip\w*|mirror|start|end|from|to)$/],
     ['compose', 'Compose', /^(opacity|blend|mask\..*|keyed|chroma|bg|remove_bg)$/],
-    ['effects', 'Video effects', /^(look|filter|effect|brightness|contrast|saturation|clarity|blur|sharpen|temp\w*|tint|vignette)$/],
-    ['audio', 'Audio effects', /^(volume|fade\w*|denoise|voice|gain|pitch|vol\w*)$/],
+    ['effects', 'Video', /^(look|filter|effect|brightness|contrast|saturation|clarity|blur|sharpen|temp\w*|tint|vignette)$/],
+    ['audio', 'Audio', /^(volume|fade\w*|denoise|voice|gain|pitch|vol\w*)$/],
     ['speed', 'Speed', /^(speed|curve|reverse|freeze)$/]];
-  const PROPS = ['props', 'Clip properties'];
+  const PROPS = ['props', 'Properties'];
   let inspTab = 'whole';
   function groupOf(node) {
     const f = node.dataset && node.dataset.f ? node.dataset.f : (node.querySelector && node.querySelector('[data-f]') ? node.querySelector('[data-f]').dataset.f : '');
@@ -1177,7 +1279,7 @@
   function drawTabs(made) {
     const names = Object.fromEntries([...GROUPS, PROPS].map(g => [g[0], g[1]]));
     const ids = [...made, 'whole'];
-    $('#eTabs').innerHTML = ids.map(id => `<button type="button" role="tab" data-t="${id}">${id === 'whole' ? 'Whole video and export' : names[id]}</button>`).join('');
+    $('#eTabs').innerHTML = ids.map(id => `<button type="button" role="tab" data-t="${id}">${id === 'whole' ? 'Export' : names[id]}</button>`).join('');
   }
   $('#eTabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) showTab(b.dataset.t); });
   function inspector() {
@@ -1324,6 +1426,38 @@
       mirror();
     }
   }
+  // v0.24: the second preview now draws EVERYTHING the main preview shows, not just the main video.
+  // WHY: it only copied the main video picture, so overlays, pictures and text never appeared, and a hidden
+  //      main row still showed the grey main video.
+  // HOW: black background, then the main video (only when its row is not hidden), then every picture / video / text
+  //      that the main preview is showing, placed by the same fractions (x, y, width, size) on the second frame.
+  // HOW TO IMPROVE: copy text boxes, outlines and sticker emoji too.
+  function paintSecond(c) {
+    const ctx = c.getContext('2d'), r = +c.dataset.ratio || 1;
+    ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height);
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (vw && video.style.opacity !== '0') {
+      let sw = vw, sh = vw / r; if (sh > vh) { sh = vh; sw = vh * r; }
+      try { ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, c.width, c.height); } catch (e) { /* not ready */ }
+    }
+    [...layers.children].filter(el => el.dataset && el.dataset.k).sort((a, b) => (+a.style.zIndex || 0) - (+b.style.zIndex || 0)).forEach(el => {
+      const px = v => parseFloat(v) / 100, x = px(el.style.left) * c.width, y = px(el.style.top) * c.height;
+      const turn = /rotate\((-?[\d.]+)deg\)/.exec(el.style.transform), flip = /scaleX\(-1\)/.test(el.style.transform);
+      ctx.save(); ctx.globalAlpha = el.style.opacity === '' ? 1 : +el.style.opacity;
+      ctx.translate(x, y); if (turn) ctx.rotate(+turn[1] * Math.PI / 180); if (flip) ctx.scale(-1, 1);
+      try {
+        if (el.dataset.k === 't') {
+          const size = parseFloat(el.style.fontSize) / 100 * c.height;            // cqh of the main stage = a share of the height
+          ctx.font = `700 ${size}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = el.style.color || '#fff';
+          ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = size / 8; ctx.fillText(el.textContent, 0, 0);
+        } else if ((el.tagName === 'IMG' && el.complete && el.naturalWidth) || (el.tagName === 'VIDEO' && el.videoWidth)) {
+          const w = px(el.style.width) * c.width, nw = el.naturalWidth || el.videoWidth, nh = el.naturalHeight || el.videoHeight, h = w * nh / nw;
+          ctx.drawImage(el, -w / 2, -h / 2, w, h);
+        }
+      } catch (e) { /* the picture is not ready yet */ }
+      ctx.restore();
+    });
+  }
   // The second space follows the main preview (centre crop, like CapCut's second canvas).
   let mirroring = false;
   function mirror() {
@@ -1332,11 +1466,7 @@
       const c = $('#eStage2'), box = $('#eStage2Box');
       if ($('#eStageBar').hidden || !$('#view-editor') || $('#view-editor').hidden) { mirroring = false; return; }
       if (box.hidden) { requestAnimationFrame(loop); return; }
-      if (video.videoWidth && $('#eSync').checked) {      // unticked: the second preview keeps its last picture
-        const r = +c.dataset.ratio || 1, vw = video.videoWidth, vh = video.videoHeight;
-        let sw = vw, sh = vw / r; if (sh > vh) { sh = vh; sw = vh * r; }
-        try { c.getContext('2d').drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, c.width, c.height); } catch (e) { /* not ready */ }
-      }
+      if ($('#eSync').checked) paintSecond(c);              // unticked: the second preview keeps its last picture
       requestAnimationFrame(loop);
     };
     loop();
@@ -1436,12 +1566,13 @@
       const s = saved[name] || {};
       el.style.transform = s.x || s.y ? `translate(${s.x || 0}px, ${s.y || 0}px)` : '';
       el.classList.toggle('moved', !!(s.x || s.y));
-      el.style.width = s.w ? s.w + 'px' : ''; el.style.height = s.h ? s.h + 'px' : '';
-      el.classList.toggle('sized', !!(s.w || s.h));
+      el.style.width = s.w ? s.w + 'px' : ''; el.style.height = s.h && !s.collapsed ? s.h + 'px' : '';     // collapsed keeps w/h in memory so Expand can restore your last size
+      el.classList.toggle('sized', !!(s.w || s.h) && !s.collapsed);
+      el.classList.toggle('collapsed', !!s.collapsed);
       el.classList.toggle('vert', !!s.vert);
-      el.dataset.psize = s.size || 'n';
+      el.dataset.psize = s.collapsed ? 'm' : (s.size === 'm' ? 'n' : (s.size || 'n'));
       const nm = el.querySelector('.pname'); if (nm) nm.textContent = label(name);
-      el.style.resize = $('#ePanelLock').checked ? 'none' : (s.w || s.h ? 'both' : '');
+      el.style.resize = 'none';
       el.hidden = name === 'Header' ? false : !!s.closed;      // the header holds the Panels list itself, so it can never be closed
     };
     const applyAll = () => { els.forEach(([el, n]) => apply(el, n)); fillShow(); };
@@ -1451,8 +1582,9 @@
       if (!list.some(([, n]) => n === name)) return false;
       if ($('#ePanelLock').checked) { SF.toast('Panels are locked. Unlock them in the Panels list first.'); return false; }
       const s = saved[name] = saved[name] || {};
-      if (op === 'small' || op === 'big' || op === 'normal') s.size = op === 'small' ? 'm' : op === 'big' ? 'f' : 'n';
-      if (op === 'normal') { delete s.w; delete s.h; delete s.x; delete s.y; delete s.vert; }
+      if (op === 'small' || op === 'collapse') s.collapsed = true;
+      if (op === 'big' || op === 'normal' || op === 'expand') { s.collapsed = false; if (op === 'big') s.size = 'f'; }
+      if (op === 'normal') { delete s.w; delete s.h; delete s.x; delete s.y; delete s.vert; s.size = 'n'; }
       if (op === 'close' && name !== 'Header') s.closed = true;
       if (op === 'open') s.closed = false;
       if (op === 'vertical') s.vert = true;
@@ -1490,56 +1622,78 @@
     list.forEach(([sel, name]) => {
       const el = document.querySelector('#view-editor ' + sel); if (!el) return;
       el.classList.add('dpanel'); els.push([el, name]);
-      const grip = document.createElement('div'); grip.className = 'pgrip';
-      grip.innerHTML = `<span class="drag" title="Drag to move ${name}" aria-label="Move ${name}">☰</span>` +
-        `<button type="button" class="quiet psz" title="Size: normal (click: big, then small)" aria-label="Change size of ${name}">▣</button>` +
-        `<button type="button" class="quiet ori" title="Lay ${name} flat or stand it up" aria-label="Turn ${name} horizontal or vertical">⇅</button>` +
-        `<button type="button" class="quiet sz" title="Make ${name} resizable by its corner" aria-label="Resize ${name}">⤢</button>` +
-        `<button type="button" class="quiet cl" title="Close ${name}" aria-label="Close ${name}">✕</button>`;
-      el.prepend(grip);
-      let start = null; const dr = grip.querySelector('.drag');
-      dr.addEventListener('pointerdown', e => {
-        if ($('#ePanelLock').checked) return;
-        const s = saved[name] || {}; start = { px: e.clientX, py: e.clientY, x: s.x || 0, y: s.y || 0 };
-        e.target.setPointerCapture(e.pointerId); e.preventDefault();
-        el.classList.add('dragging');                                  // the whole panel gets an outline while it moves, not only the little icons
-      });
-      dr.addEventListener('pointermove', e => {
-        if (!start) return;
-        saved[name] = Object.assign(saved[name] || {}, { x: Math.round(start.x + e.clientX - start.px), y: Math.round(start.y + e.clientY - start.py) });
-        apply(el, name);
-      });
-      const stop = () => { el.classList.remove('dragging'); if (start) { start = null; store(); } };
-      dr.addEventListener('pointerup', stop); dr.addEventListener('pointercancel', stop);
-      grip.querySelector('.psz').addEventListener('click', () => {      // normal -> big -> small -> normal
-        const s = saved[name] = Object.assign(saved[name] || {}, {}); const cur = s.size || 'n';
-        s.size = cur === 'n' ? 'f' : cur === 'f' ? 'm' : 'n'; s.w = 0; s.h = 0; store(); apply(el, name);
-        grip.querySelector('.psz').title = 'Size now: ' + SIZES[s.size] + ' (click for the next size)';
-        SF.toast(label(name) + ': ' + SIZES[s.size]);
-      });
-      grip.querySelector('.sz').addEventListener('click', () => {
-        if ($('#ePanelLock').checked) return;
-        const r = el.getBoundingClientRect();
-        saved[name] = Object.assign(saved[name] || {}, { w: Math.round(r.width), h: Math.round(r.height), size: 'n' });
-        store(); apply(el, name); el.style.resize = 'both';
-      });
-      new ResizeObserver(() => {
-        const s = saved[name]; if (!s || !(s.w || s.h) || $('#ePanelLock').checked) return;
-        const r = el.getBoundingClientRect();
-        if (r.width > 20 && (Math.abs(r.width - s.w) > 2 || Math.abs(r.height - s.h) > 2)) { s.w = Math.round(r.width); s.h = Math.round(r.height); store(); }
-      }).observe(el);
-      grip.querySelector('.ori').addEventListener('click', () => {
-        if ($('#ePanelLock').checked) return;
-        const s = saved[name] = Object.assign(saved[name] || {}, {}); s.vert = !s.vert; store(); apply(el, name);
-        SF.toast(label(name) + (s.vert ? ' now stands up (vertical).' : ' now lies flat (horizontal).'));
-      });
-      grip.querySelector('.cl').addEventListener('click', () => {
-        if ($('#ePanelLock').checked) return;
-        saved[name] = Object.assign(saved[name] || {}, { closed: true }); store(); apply(el, name); fillShow();
-        SF.toast(label(name) + ' is closed. Pick it in the "Panels..." list to bring it back.');
+      // v0.25: no buttons inside the panel any more. ONE floating bar (#pbar, see below) sits just above the corner of
+      // whichever panel the pointer is over, outside the panel, so it can never be clipped or hidden when a panel is
+      // collapsed or messed up. Each panel gets four invisible edge strips to resize it by dragging its borders.
+      el.dataset.pname = name;
+      ['n', 'e', 's', 'w'].forEach(side => {
+        const edge = document.createElement('i'); edge.className = 'pedge ' + side; edge.setAttribute('aria-hidden', 'true'); el.appendChild(edge);
+        edge.addEventListener('pointerdown', e => {
+          if ($('#ePanelLock').checked) return;
+          const r = el.getBoundingClientRect(), s0 = saved[name] || {};
+          const st = { px: e.clientX, py: e.clientY, w: r.width, h: r.height, x: s0.x || 0, y: s0.y || 0 };
+          edge.setPointerCapture(e.pointerId); e.preventDefault(); el.classList.add('dragging');
+          const move = ev => {
+            const dx = ev.clientX - st.px, dy = ev.clientY - st.py, s = saved[name] = saved[name] || {};
+            s.collapsed = false;
+            if (side === 'e') s.w = Math.max(120, Math.round(st.w + dx));
+            if (side === 'w') { s.w = Math.max(120, Math.round(st.w - dx)); s.x = Math.round(st.x + (st.w - s.w)); }
+            if (side === 's') s.h = Math.max(34, Math.round(st.h + dy));
+            if (side === 'n') { s.h = Math.max(34, Math.round(st.h - dy)); s.y = Math.round(st.y + (st.h - s.h)); }
+            s.size = 'n'; apply(el, name); if (SF.fitTabs) SF.fitTabs(); placeBar();
+          };
+          const up = () => { edge.removeEventListener('pointermove', move); edge.removeEventListener('pointerup', up); edge.removeEventListener('pointercancel', up); el.classList.remove('dragging'); store(); };
+          edge.addEventListener('pointermove', move); edge.addEventListener('pointerup', up); edge.addEventListener('pointercancel', up);
+        });
       });
       apply(el, name);
     });
+    // ---- the one floating bar: drag, collapse / expand, close. It lives on <body> (position: fixed) ----
+    const pbar = document.createElement('div'); pbar.id = 'pbar'; pbar.hidden = true; pbar.setAttribute('role', 'toolbar');
+    pbar.innerHTML = `<span class="pb drag" data-op="drag" title="Drag to move this panel" aria-label="Move panel"></span>` +
+      `<button type="button" class="pb" data-op="fold" title="Collapse: a single thin line with only the titles" aria-label="Collapse panel"></button>` +
+      `<button type="button" class="pb" data-op="close" title="Close this panel (bring it back from the Panels list)" aria-label="Close panel"></button>`;
+    document.body.appendChild(pbar);
+    let cur = null, hideTimer = 0, dragStart = null;
+    function placeBar() {
+      if (!cur || $('#ePanelLock').checked || $('#view-editor').hidden) { pbar.hidden = true; return; }
+      const r = cur.el.getBoundingClientRect(), s = saved[cur.name] || {};
+      pbar.hidden = false;
+      const fold = pbar.querySelector('[data-op=fold]');
+      // the icon pack loads after this file, so the icons are put in here, the first time the bar is shown
+      pbar.querySelector('.drag').innerHTML = ic('move'); pbar.querySelector('[data-op=close]').innerHTML = ic('x');
+      fold.innerHTML = ic(s.collapsed ? 'maximize-2' : 'minimize-2');
+      fold.title = s.collapsed ? 'Expand: back to the size you had' : 'Collapse: a single thin line with only the titles';
+      fold.setAttribute('aria-label', s.collapsed ? 'Expand panel' : 'Collapse panel');
+      pbar.querySelector('[data-op=close]').style.display = cur.name === 'Header' ? 'none' : '';
+      const w = pbar.offsetWidth || 80;
+      pbar.style.left = Math.max(4, Math.min(innerWidth - w - 4, r.right - w)) + 'px';
+      pbar.style.top = Math.max(2, r.top - 26) + 'px';              // just ABOVE the panel's top edge, outside it
+    }
+    const showFor = el => { clearTimeout(hideTimer); const n = el.dataset.pname; if (!cur || cur.el !== el) cur = { el, name: n }; placeBar(); };
+    const hideSoon = () => { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!dragStart) { cur = null; pbar.hidden = true; } }, 450); };
+    els.forEach(([el]) => { el.addEventListener('pointerenter', () => showFor(el)); el.addEventListener('pointerleave', hideSoon); el.addEventListener('focusin', () => showFor(el)); });
+    pbar.addEventListener('pointerenter', () => clearTimeout(hideTimer)); pbar.addEventListener('pointerleave', hideSoon);
+    addEventListener('scroll', placeBar, true); addEventListener('resize', placeBar);
+    pbar.addEventListener('click', e => {
+      const b = e.target.closest('[data-op]'); if (!b || !cur || $('#ePanelLock').checked) return;
+      const { el, name } = cur, s = saved[name] = saved[name] || {};
+      if (b.dataset.op === 'fold') { s.collapsed = !s.collapsed; store(); apply(el, name); if (SF.fitTabs) SF.fitTabs(); placeBar(); SF.toast(label(name) + (s.collapsed ? ' collapsed.' : ' expanded.')); }
+      if (b.dataset.op === 'close' && name !== 'Header') { s.closed = true; store(); apply(el, name); fillShow(); cur = null; pbar.hidden = true; SF.toast(label(name) + ' is closed. Pick it in the "Panels..." list to bring it back.'); }
+    });
+    pbar.querySelector('.drag').addEventListener('pointerdown', e => {
+      if ($('#ePanelLock').checked || !cur) return;
+      const s = saved[cur.name] || {}; dragStart = { px: e.clientX, py: e.clientY, x: s.x || 0, y: s.y || 0, el: cur.el, name: cur.name };
+      e.target.closest('.drag').setPointerCapture(e.pointerId); e.preventDefault(); dragStart.el.classList.add('dragging');
+    });
+    pbar.querySelector('.drag').addEventListener('pointermove', e => {
+      if (!dragStart) return;
+      saved[dragStart.name] = Object.assign(saved[dragStart.name] || {}, { x: Math.round(dragStart.x + e.clientX - dragStart.px), y: Math.round(dragStart.y + e.clientY - dragStart.py) });
+      apply(dragStart.el, dragStart.name); placeBar();
+    });
+    const dragEnd = () => { if (dragStart) { dragStart.el.classList.remove('dragging'); dragStart = null; store(); } };
+    pbar.querySelector('.drag').addEventListener('pointerup', dragEnd); pbar.querySelector('.drag').addEventListener('pointercancel', dragEnd);
+    SF.panelBarPlace = placeBar;
     fillShow();
     const fitters = [...document.querySelectorAll('#view-editor .libtabs, #view-editor .seqtabs')].map(autoFit);
     SF.fitTabs = () => fitters.forEach(f => f());

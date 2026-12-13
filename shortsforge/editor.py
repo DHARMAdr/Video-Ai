@@ -178,6 +178,96 @@ def _range(raw):
     return (a, b) if b - a >= 0.2 else None
 
 
+FX_PROPS = {"filter": FILTERS, "effect": EFFECTS, "transition": TRANSITIONS}
+
+
+def clean_fx(raw):
+    """v0.25: a Library item (look / filter / effect / transition) that lives on its own row for a time range.
+    It is stored as a text item with an empty text plus this small `fx` dict, so it moves, cuts, copies,
+    deletes and undoes exactly like every other clip. Returns None for an ordinary text."""
+    if not isinstance(raw, dict):
+        return None
+    out = {"label": str(raw.get("label") or "")[:40],
+           "filter": _choice(raw.get("filter"), FILTERS, "none"),
+           "effect": _choice(raw.get("effect"), EFFECTS, "none"),
+           "transition": _choice(raw.get("transition"), TRANSITIONS, "none"),
+           "brightness": _num(raw.get("brightness"), 0.0, -0.3, 0.3),
+           "contrast": _num(raw.get("contrast"), 1.0, 0.5, 2.0),
+           "saturation": _num(raw.get("saturation"), 1.0, 0.0, 3.0)}
+    return out
+
+
+def fx_chain(fx: dict, start: float, end: float, width: int, height: int, uid: str = "0"):
+    """ffmpeg filters for one fx clip, or ("transition", filters) / ("effect", filters).
+    Time inside effects counts from the start of the clip: `T` below is (t - start). A transition is a dip to
+    black (or white) in the middle of the clip: fade, dissolve and friends all use this simple dip in the export
+    (the live preview shows the same dip). HOW TO IMPROVE: render real xfade between two pieces under the clip."""
+    T = f"max(0,t-{start:.3f})"        # never negative before the clip starts (a smaller-than-frame zoom would fail)
+    d = max(end - start, 0.1)
+    if fx["transition"] != "none" and fx["effect"] == "none" and fx["filter"] == "none":
+        mid, half = (start + end) / 2, max((end - start) / 2, 0.05)
+        sign = "" if fx["transition"] == "fadewhite" else "-"
+        return "transition", f"eq=brightness='{sign}max(0,1-abs(t-{mid:.3f})/{half:.3f})':eval=frame"
+    steps = []
+    if FILTERS[fx["filter"]]:
+        steps.append(FILTERS[fx["filter"]])
+    if (fx["brightness"], fx["contrast"], fx["saturation"]) != (0.0, 1.0, 1.0):
+        steps.append(f"eq=brightness={fx['brightness']:.3f}:contrast={fx['contrast']:.3f}:saturation={fx['saturation']:.3f}")
+    e = fx["effect"]
+    grow = {"zoom in": f"1+0.25*min({T}/{d:.3f},1)", "zoom out": f"1.25-0.25*min({T}/{d:.3f},1)",
+            "zoom punch": f"1+0.22*max(0,1-{T}/0.45)"}.get(e)
+    if grow:
+        steps.append(f"scale=w='2*trunc({width}*({grow})/2)':h='2*trunc({height}*({grow})/2)':eval=frame,"
+                     f"crop={width}:{height}:(iw-{width})/2:(ih-{height})/2")
+    elif e == "shake":
+        steps.append(f"scale={int(width * 1.08) // 2 * 2}:{int(height * 1.08) // 2 * 2},"
+                     f"crop={width}:{height}:(iw-{width})/2+sin(t*47)*{width * 0.02:.1f}:(ih-{height})/2+cos(t*39)*{height * 0.012:.1f}")
+    elif e == "glitch":
+        steps.append("rgbashift=rh=14:bh=-14,noise=alls=18:allf=t")
+    elif e == "vhs":
+        steps.append("rgbashift=rh=5:bh=-5,noise=alls=12:allf=t+u,eq=saturation=1.2:contrast=0.95")
+    elif e == "vignette":
+        steps.append("vignette=PI/4")
+    elif e == "blur":
+        steps.append("gblur=sigma=10")
+    elif e == "sharpen":
+        steps.append("unsharp=5:5:1.2")
+    elif e == "flash":
+        steps.append(f"eq=brightness='0.8*max(0,1-{T}*3)':eval=frame")
+    elif e == "pixelate":
+        steps.append(f"scale={width // 24 * 2}:{height // 24 * 2}:flags=area,scale={width}:{height}:flags=neighbor")
+    elif e == "film grain":
+        steps.append("noise=alls=22:allf=t+u,eq=contrast=1.05:saturation=0.9")
+    elif e == "mirror split":
+        steps.append(f"split[ml{uid}][mr{uid}];[ml{uid}]crop={width // 2}:{height}:0:0[mh{uid}];"
+                     f"[mr{uid}]crop={width // 2}:{height}:0:0,hflip[mf{uid}];[mh{uid}][mf{uid}]hstack")
+    elif e == "edge glow":
+        steps.append(f"split[ea{uid}][eb{uid}];[eb{uid}]edgedetect=mode=colormix:high=0.2,gblur=sigma=3[ec{uid}];"
+                     f"[ea{uid}][ec{uid}]blend=all_mode=screen")
+    elif e == "pulse":
+        steps.append(f"scale=w='2*trunc({width}*(1.03+0.03*sin(t*8))/2)':h='2*trunc({height}*(1.03+0.03*sin(t*8))/2)':eval=frame,"
+                     f"crop={width}:{height}:(iw-{width})/2:(ih-{height})/2")
+    elif e == "spin in":
+        steps.append(f"rotate='6.2832*max(0,1-{T}/0.5)':c=black")
+    return "effect", ",".join(steps)
+
+
+def fx_graph(items: list, video: str, width: int, height: int):
+    """Filter-graph lines that apply every fx clip to `video` only while the clip is on. Returns (lines, new video label)."""
+    lines = []
+    for n, it in enumerate(items):
+        kind, chain = fx_chain(it["fx"], it["start"], it["end"], width, height, str(n))
+        if not chain:
+            continue
+        on = f"between(t,{it['start']:.3f},{it['end']:.3f})"
+        if kind == "transition":                 # no copy of the picture needed: the filter is zero outside its range
+            lines.append(f"[{video}]{chain}[fx{n}]")
+        else:
+            lines.append(f"[{video}]split[fa{n}][fb{n}];[fb{n}]{chain}[fc{n}];[fa{n}][fc{n}]overlay=enable='{on}'[fx{n}]")
+        video = f"fx{n}"
+    return lines, video
+
+
 def clean(timeline: dict) -> dict:
     """A safe copy of the timeline. Raises ValueError with a message you can show."""
     timeline = trk.apply(timeline)                           # hidden / muted / layer settings of the tracks
@@ -238,13 +328,14 @@ def clean(timeline: dict) -> dict:
     texts = []
     for raw in (timeline.get("texts") or [])[:MAX_TEXTS]:
         words = str(raw.get("text") or "").strip()[:200]
-        if not words:
+        fx = clean_fx(raw.get("fx"))
+        if not words and not fx:
             continue
         start = _num(raw.get("start"), 0.0, 0.0, MAX_SECONDS)
         color = str(raw.get("color") or "#ffffff").lstrip("#")
         if len(color) != 6 or any(c not in "0123456789abcdefABCDEF" for c in color):
             color = "ffffff"
-        texts.append({"text": words, "start": start,
+        texts.append({"text": words, "fx": fx, "start": start,
                       "end": _num(raw.get("end"), start + 3, start + 0.2, MAX_SECONDS + 5),
                       "x": _num(raw.get("x"), 0.5, 0.0, 1.0), "y": _num(raw.get("y"), 0.2, 0.0, 1.0),
                       "size": _num(raw.get("size"), 80, 20, 300), "color": color,
@@ -264,6 +355,7 @@ def clean(timeline: dict) -> dict:
     transition = timeline.get("transition") or {}
     return {"aspect": _shape(timeline.get("aspect")),
             "outputs": [clean_output(o) for o in (timeline.get("outputs") or [])[:MAX_OUTPUTS]],
+            "end_at": _num(timeline.get("end_at"), 0.0, 0.0, 14400.0),     # v0.24: end marker moved by hand (0 = automatic)
             "fit": _choice(timeline.get("fit"), FITS, "crop"),
             "bar_color": _bar_color(timeline.get("bar_color")),
             "segments": segments, "texts": texts, "music": music,
@@ -557,7 +649,7 @@ def render(timeline: dict, out_file, log=print, preview: bool = False, output=No
         # v0.20: pictures, texts and sounds may run LONGER than the main video. The result is then as long as
         # the longest of them, and the main video is followed by black (like CapCut). A sound with the "until
         # the end" marker (>= layers.END) does not stretch anything.
-        reach = [o["end"] for o in plan["overlays"]] + [t["end"] for t in plan["texts"]] \
+        reach = [o["end"] for o in plan["overlays"]] + [t["end"] for t in plan["texts"] if not t.get("fx")] \
             + [a["end"] for a in plan["audio"] if a["end"] < layers.END - 1]
         longest = max([total] + reach)
         if longest > total + 0.05:
@@ -575,6 +667,22 @@ def render(timeline: dict, out_file, log=print, preview: bool = False, output=No
                 graph.append(f"[{video}]trim=end={stop:.3f},setpts=PTS-STARTPTS[vend]")
                 graph.append(f"[{audio}]atrim=end={stop:.3f},asetpts=PTS-STARTPTS[aend]")
                 video, audio, total = "vend", "aend", stop
+        # v0.24: the end marker the user dragged by hand wins over the automatic end: shorter = cut there, longer = black.
+        want = float(plan.get("end_at") or 0.0)
+        if want > 0.2 and abs(want - total) > 0.05:
+            if want < total:
+                graph.append(f"[{video}]trim=end={want:.3f},setpts=PTS-STARTPTS[vman]")
+                graph.append(f"[{audio}]atrim=end={want:.3f},asetpts=PTS-STARTPTS[aman]")
+            else:
+                graph.append(f"[{video}]tpad=stop_mode=add:stop_duration={want - total:.3f}:color=black[vman]")
+                graph.append(f"[{audio}]apad=pad_dur={want - total:.3f}[aman]")
+            video, audio, total = "vman", "aman", want
+        # v0.25: Library looks / filters / effects / transitions placed on their own row act on the picture here,
+        # below the overlays and text (so text stays sharp). They are stored as texts that carry an `fx` dict.
+        fx_items = [t for t in plan["texts"] if t.get("fx")]
+        plan["texts"] = [t for t in plan["texts"] if not t.get("fx")]
+        fx_lines, video = fx_graph(fx_items, video, width, height)
+        graph += fx_lines
         # Layers on top of the joined video: overlays first, then text above everything.
         extra, parts_graph, video, sounds = layers.overlay_graph(
             plan["overlays"], video, width, height, len(parts), total, work,

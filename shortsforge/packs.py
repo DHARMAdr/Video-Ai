@@ -106,7 +106,7 @@ def _theme(rel: str, kind: str) -> str:
     return "media"
 
 
-def scan_zip(zip_path: Path, dest: Path) -> dict:
+def scan_zip(zip_path: Path, dest: Path, strip_top: bool = True) -> dict:
     """Extract the allowed files into `dest` and describe them. Never extracts or runs code."""
     items, total, skipped = [], 0, {"code_or_other": 0, "too_big": 0, "unsafe_path": 0}
     license_text = ""
@@ -115,7 +115,7 @@ def scan_zip(zip_path: Path, dest: Path) -> dict:
         for info in z.infolist():
             if info.is_dir():
                 continue
-            parts = info.filename.split("/")[1:]                # drop the "repo-HEAD/" top folder
+            parts = info.filename.split("/")[1 if strip_top else 0:]    # a GitHub zip has a "repo-HEAD/" top folder; your own zip may not
             rel = "/".join(parts)
             if not rel:
                 continue
@@ -170,6 +170,47 @@ def add_pack(root, url: str, opener=urllib.request.urlopen) -> dict:
         raise
     (base / "repo.zip").unlink(missing_ok=True)             # keep only the allowed files
     manifest = {"id": pack_id, "source": f"https://github.com/{owner}/{repo}", "made": time.time(), "sent": False, **info}
+    (base / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    return manifest
+
+
+def add_local(root, path: str) -> dict:
+    """v0.25: add your OWN effects / looks / stickers from this computer: a .zip, or one picture / gif / video / sound / preset.
+    It goes through the same safe sorting as a GitHub repo (only allowed file types are copied, nothing is ever run).
+    The "analysis" is rule-based: file type + words in the name decide the Library tab. HOW TO IMPROVE: let Forge look at
+    a preview frame and name the effect."""
+    src = Path(str(path or "").strip().strip('"'))
+    if not src.is_file():
+        raise ValueError("I could not find that file. Paste the full path of a .zip or a single picture, gif, video or sound.")
+    pack_id = "local__" + re.sub(r"[^A-Za-z0-9_-]", "_", src.stem)[:40]
+    base = folder(root) / pack_id
+    if base.exists():
+        shutil.rmtree(base)
+    base.mkdir(parents=True)
+    try:
+        if src.suffix.lower() == ".zip":
+            info = scan_zip(src, base / "files", strip_top=False)
+        else:
+            ext = src.suffix.lower()
+            if ext not in ALLOWED or ext in (".txt", ".md"):
+                raise ValueError("That file type is not supported (only pictures, gifs, videos, sounds and small presets).")
+            if src.stat().st_size > MAX_ONE:
+                raise ValueError("That file is too big for a Library item.")
+            (base / "files").mkdir()
+            safe = re.sub(r"[^A-Za-z0-9._ -]", "_", src.name)[:150]
+            shutil.copyfile(src, base / "files" / safe)
+            kind = _kind(ext)
+            tab = _theme(src.name, kind)
+            info = {"items": [{"name": src.stem[:60], "rel": src.name, "file": safe, "kind": kind, "tab": tab, "bytes": src.stat().st_size,
+                               "usable": kind in USABLE and USABLE[kind] != "x"}],
+                    "counts": {tab: 1}, "skipped": {"code_or_other": 0, "too_big": 0, "unsafe_path": 0}, "license": ""}
+    except zipfile.BadZipFile:
+        shutil.rmtree(base, ignore_errors=True)
+        raise ValueError("That zip file could not be opened.")
+    except Exception:
+        shutil.rmtree(base, ignore_errors=True)
+        raise
+    manifest = {"id": pack_id, "source": "your computer: " + src.name, "made": time.time(), "sent": False, **info}
     (base / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     return manifest
 

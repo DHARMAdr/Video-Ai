@@ -77,6 +77,8 @@ def probe(video: Path) -> dict:
     return {
         "width": int(video_stream["width"]),
         "height": int(video_stream["height"]),
-        "duration": float(data["format"]["duration"]),
+        # A still picture (PNG/JPG) has no "duration" in its info. That used to crash the export with KeyError 'duration'
+        # when Remove background was used on a picture. A missing length is now 0.
+        "duration": float(data.get("format", {}).get("duration") or video_stream.get("duration") or 0.0),
         "has_audio": has_audio,
     }
