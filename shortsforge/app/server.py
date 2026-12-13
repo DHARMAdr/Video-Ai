@@ -68,6 +68,7 @@ from .. import __version__, paths
 from .. import combine, editor, ingest, packs, reframe, sequences, teach_refs, tts
 from . import lan as lan_tools
 from . import edits, findapi, library, report, strips, voice
+from .assistant import looker
 from .jobs import JobManager
 from .localai import LocalAI, LocalAIError
 from .memory import Memory
@@ -962,7 +963,7 @@ def make_server(state: AppState, port: int = 0, lan: bool = False) -> ThreadingH
                     if action == "scan":
                         return self._json({"pack": packs.add_pack(state.out_dir, payload.get("url"))})
                     if action == "local":                # v0.25: your own file or zip from this computer
-                        return self._json({"pack": packs.add_local(state.out_dir, payload.get("path"))})
+                        return self._json({"pack": packs.add_local(state.out_dir, payload.get("path"), look=looker(state.settings, state.local_ai))})
                     if action == "detail":
                         return self._json({"pack": packs.detail(state.out_dir, payload.get("id", ""))})
                     if action == "send":

@@ -1065,6 +1065,13 @@ Real-ESRGAN, approved plugins, web how-to research stay pending.
   - **Tests**: `tests/test_v025_timeline.py`; browser mocks mock32-36.
   - **Honest limits**: real Windows window buttons and code signing untested; effect previews are CSS look-alikes of the ffmpeg filters; transitions are dips, not true cross-fades; the "AI analysis" of uploads is rule-based.
 
+- **2026-12-13, v0.24.0** - Follow-up: the "not done" items of v0.23.0.
+  - **Effect length**: looks / filters / effects now last 2 minutes by default (shortened to the end of the video, never under 3 seconds); a transition clip is 3 seconds. Drag the edges to change.
+  - **Real transitions**: a transition clip that covers a cut between two pieces now makes a REAL xfade there (dissolve, fade, slide, wipe, circle, pixelize, zoom) with a matching audio cross-fade; other cuts keep the global setting. The overlap shortens the result by the overlap (same as the global transition). A transition clip that covers no cut still dips to black/white. The live preview still shows the dip (the preview plays pieces one after another). Test: `RealCrossFadeTests`.
+  - **Own files read by the picture AI**: `packs.analyse_items` asks the LOCAL picture AI (`assistant.looker`: built-in or a local Ollama only, nothing is sent over the internet) for a name and Library tab for each picture / gif / video frame (first 12 items). No picture AI = rule-based sorting as before; a failing AI never blocks the upload. Tests: `PictureAiPackTests`.
+  - **Windows checks in the build**: `packaging/test_window.py` opens a real Windows window (tkinter) and drives the SAME `winmodes` code (big/normal, title bar on/off, minimise); a "Signing dry run" step signs a COPY of the exe with a throw-away certificate. Both are information-only (`continue-on-error`) and show up in the build log. They prove the commands work on Windows; real signing still needs your certificate (`packaging/SIGNING.md`).
+  - **Still for a human**: a lawyer should read the legal pages before you sell anything; the real signing certificate.
+
 *(Add a new line here every time something changes.)*
 
 ---

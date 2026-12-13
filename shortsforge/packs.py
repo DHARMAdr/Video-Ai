@@ -174,7 +174,7 @@ def add_pack(root, url: str, opener=urllib.request.urlopen) -> dict:
     return manifest
 
 
-def add_local(root, path: str) -> dict:
+def add_local(root, path: str, look=None) -> dict:
     """v0.25: add your OWN effects / looks / stickers from this computer: a .zip, or one picture / gif / video / sound / preset.
     It goes through the same safe sorting as a GitHub repo (only allowed file types are copied, nothing is ever run).
     The "analysis" is rule-based: file type + words in the name decide the Library tab. HOW TO IMPROVE: let Forge look at
@@ -211,8 +211,59 @@ def add_local(root, path: str) -> dict:
         shutil.rmtree(base, ignore_errors=True)
         raise
     manifest = {"id": pack_id, "source": "your computer: " + src.name, "made": time.time(), "sent": False, **info}
+    manifest["analysed"] = analyse_items(base / "files", manifest["items"], look)
     (base / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     return manifest
+
+
+TABS = ("looks", "filters", "effects", "transitions", "stickers", "text", "media")
+
+
+def _frame_url(file: Path):
+    """One picture of the item as a data: URL for the picture AI (a still is used as it is; a video/gif gives its middle frame)."""
+    import base64
+    import subprocess
+    ext = file.suffix.lower()
+    if ext in IMAGE and ext != ".gif":
+        data = file.read_bytes()
+        if len(data) > 4 * 1024 * 1024:
+            return None
+        return "data:image/" + ("jpeg" if ext in (".jpg", ".jpeg") else ext[1:]) + ";base64," + base64.b64encode(data).decode()
+    if ext in VIDEO or ext == ".gif":
+        out = subprocess.run(["ffmpeg", "-v", "error", "-i", str(file), "-vf", "thumbnail,scale=320:-2", "-frames:v", "1",
+                              "-f", "mjpeg", "-"], capture_output=True, timeout=60)
+        return "data:image/jpeg;base64," + base64.b64encode(out.stdout).decode() if out.stdout else None
+    return None
+
+
+def analyse_items(folder: Path, items: list, look) -> int:
+    """v0.25: ask the PICTURE AI (`look`) what each picture / gif / video is and which Library tab it belongs in.
+    `look` is the local picture AI from assistant.looker (it runs on this PC; nothing is sent over the internet).
+    With no picture AI (look is None) nothing changes and the rule-based sorting stays. Returns how many items were read.
+    HOW TO IMPROVE: send several frames of a video, or ask for a licence/brand warning (logos, watermarks)."""
+    if look is None:
+        return 0
+    done = 0
+    system = "You sort visual effect files for a video editor Library. Reply with ONLY one line of JSON."
+    question = ('What is this? Reply as {"name": "2-4 words", "tab": one of looks, filters, effects, transitions, stickers, text, media, '
+                '"what": "one short sentence"}')
+    for item in items[:12]:
+        try:
+            url = _frame_url(folder / item["file"])
+            if not url:
+                continue
+            match = re.search(r"\{.*\}", str(look(system, question, url)), re.S)
+            answer = json.loads(match.group()) if match else {}
+        except Exception:                          # a failed look must never break adding the file
+            continue
+        if answer.get("tab") in TABS:
+            item["tab"] = answer["tab"]
+        name = re.sub(r"[^A-Za-z0-9 _-]", "", str(answer.get("name") or ""))[:40].strip()
+        if name:
+            item["name"] = name
+        item["what"] = str(answer.get("what") or "")[:140]
+        done += 1
+    return done
 
 
 def _read(root, pack_id: str):

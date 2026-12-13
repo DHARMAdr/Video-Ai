@@ -833,12 +833,15 @@
     : kind === 'video' ? { label: shortName(p.name), icon: 'sparkles', tip: 'From pack ' + p.pack + ': ' + p.name + ' (added on top at the red line)', run: async () => { try { const info = await probe(p.path); addLayer('video', info.path, { end: round(now + Math.min(info.duration, 6)), scale: 1 }); } catch (e) { SF.toast(e.message); } } }
     : { label: shortName(p.name), icon: 'music', tip: 'From pack ' + p.pack + ': ' + p.name + ' (added as a sound)', run: () => edit(() => { line.audio.push({ path: p.path, start: round(now), end: END, src_start: 0, volume: 1, fade_in: 0, fade_out: 0, track: dest('a', now, Math.max(1, total() - now)) }); sel = { k: 'a', i: line.audio.length - 1 }; }) });
   // v0.25: a Library look / filter / effect / transition becomes its OWN clip on its OWN row at the red line.
-  // It lasts 3 seconds (drag its edges to change that), acts on the picture while it is on, and shows in the preview.
+  // It lasts 2 minutes, or less near the end of the video (drag its edges to change that), acts on the picture while it is on, and shows in the preview.
   // It is stored as a text item with an empty text and an `fx` dict, so move / cut / copy / delete / undo all just work.
-  const FX_SECONDS = 3;
+  // Length: looks / filters / effects last 2 minutes (but not past the end of the video, and never under 3 seconds);
+  // a transition is short (3 seconds, it works at a cut). Drag the edges to change it.
+  const FX_TRANSITION_SECONDS = 3, FX_LONG_SECONDS = 120;
   function addFx(label, props) {
     edit(() => {
-      const at = round(now), b = at + FX_SECONDS;
+      const at = round(now), room = mainLength() - at;
+      const b = at + (props.transition ? FX_TRANSITION_SECONDS : Math.max(3, Math.min(FX_LONG_SECONDS, room)));
       let row = line.tracks.find(t => t.id !== 'main' && !t.locked && line.texts.some(x => x.track === t.id) &&
         line.texts.every(x => x.track !== t.id || x.fx) && rowFree(t, at, b));
       if (!row) { row = newTrack('t', 'end'); row.name = 'Effects'; }

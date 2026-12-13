@@ -185,7 +185,7 @@
   $('#packLocal').addEventListener('click', async () => {
     const path = $('#packFile').value.trim(); if (!path) return SF.toast('Type or paste the path of your file first.');
     const b = $('#packLocal'); b.disabled = true; $('#packMsg').textContent = 'Looking at your file...';
-    try { const r = await SF.api('/api/packs', { action: 'local', path }); $('#packMsg').textContent = 'Found ' + r.pack.items.length + ' item(s). Press "Send to editor" to add them to the Library.'; await packs(); }
+    try { const r = await SF.api('/api/packs', { action: 'local', path }); $('#packMsg').textContent = 'Found ' + r.pack.items.length + ' item(s)' + (r.pack.analysed ? ', ' + r.pack.analysed + ' read by the picture AI.' : '. The picture AI is off (it needs the built-in or a local AI), so they were sorted by file type and name.') + ' Press "Send to editor" to add them to the Library.'; await packs(); }
     catch (e) { $('#packMsg').textContent = e.message; } finally { b.disabled = false; }
   });
   $('#packList').addEventListener('click', async e => {

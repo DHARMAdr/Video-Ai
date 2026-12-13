@@ -152,3 +152,59 @@ class LibraryAssetsTests(unittest.TestCase):
         html = (static / "index.html").read_text(encoding="utf-8")
         for needle in ('id="eCollapse"', 'id="eExpand"', 'id="eGuide"', "Properties"):
             self.assertTrue(needle in html or needle in js, needle)
+
+
+@NEEDS
+class PictureAiPackTests(unittest.TestCase):
+    """v0.25: uploaded files are read by the (local) picture AI when there is one; a broken AI never blocks the upload."""
+
+    def test_ai_names_and_sorts_and_failure_is_harmless(self):
+        from shortsforge import packs
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            png = d / "x1.png"
+            make(png, ["-f", "lavfi", "-i", "color=orange:s=64x64", "-frames:v", "1"])
+            seen = []
+
+            def look(system, question, url):
+                seen.append(url[:22])
+                return 'Sure: {"name": "Orange flame!", "tab": "effects", "what": "an orange glow"}'
+            m = packs.add_local(d / "out", str(png), look=look)
+            self.assertEqual(m["analysed"], 1)
+            self.assertEqual(m["items"][0]["tab"], "effects")
+            self.assertEqual(m["items"][0]["name"], "Orange flame")
+            self.assertTrue(seen[0].startswith("data:image/png"))
+
+            def broken(*_):
+                raise RuntimeError("AI offline")
+            m2 = packs.add_local(d / "out", str(png), look=broken)
+            self.assertEqual(m2["analysed"], 0)
+            self.assertEqual(len(m2["items"]), 1)
+            self.assertEqual(packs.add_local(d / "out", str(png))["analysed"], 0)   # no picture AI at all
+
+
+@NEEDS
+class RealCrossFadeTests(unittest.TestCase):
+    """v0.25: a transition clip sitting on a cut makes a REAL cross-fade there (frames of both pieces mixed)."""
+
+    def test_dissolve_on_a_cut_mixes_both_pieces_and_only_that_cut(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            red, blue = d / "red.mp4", d / "blue.mp4"
+            for f, colour in ((red, "red"), (blue, "blue")):
+                make(f, ["-f", "lavfi", "-i", f"color={colour}:s=320x240:r=25:d=4", "-f", "lavfi", "-i", "sine=d=4",
+                         "-shortest", "-pix_fmt", "yuv420p"])
+            base = {"aspect": "9:16", "resolution": 480,
+                    "segments": [{"source": str(red), "start": 0, "end": 4}, {"source": str(blue), "start": 0, "end": 4}]}
+            plain = d / "plain.mp4"
+            editor.render(base, plain, log=lambda *_: None)
+            withfx = d / "fx.mp4"
+            editor.render({**base, "texts": [{"text": "", "start": 3, "end": 5, "fx": {"transition": "dissolve"}}]},
+                          withfx, log=lambda *_: None)
+            self.assertAlmostEqual(ingest.probe(plain)["duration"], 8, delta=0.2)
+            self.assertAlmostEqual(ingest.probe(withfx)["duration"], 6.2, delta=0.3)    # the 1.8 s overlap shortens it
+            # at the middle of the cross-fade (about 3.1 s) the picture is a mix: its brightness sits between red and blue
+            red_l, blue_l, mix = mean_luma(withfx, 1.0), mean_luma(withfx, 5.5), mean_luma(withfx, 3.1)
+            self.assertGreater(red_l, blue_l + 20)
+            self.assertTrue(blue_l + 8 < mix < red_l - 8, (red_l, mix, blue_l))
+            self.assertTrue(withfx.is_file())

@@ -76,6 +76,10 @@ jobs:
           Write-Host "Heard: $text"
           if ($text -notmatch "(?i)short") { throw "Voice test did not hear the sentence" }
 
+      - name: Real window check (opens a real Windows window and presses the window buttons; information, does not stop the build)
+        continue-on-error: true
+        run: python packaging/test_window.py
+
       - name: Test the built-in AI for real (packed engine + a tiny model)
         run: python packaging/test_engine.py dist\ShortsForge\llama\llama-server.exe
 
@@ -127,6 +131,22 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.v }} packaging\installer.iss
+
+      - name: Signing dry run (a throw-away certificate signs a COPY of the .exe, so the real signing commands are proven to work; information only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=ShortsForge dry run" -CertStoreLocation Cert:\CurrentUser\My
+          $pw = ConvertTo-SecureString -String "dryrun" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath dry.pfx -Password $pw | Out-Null
+          Copy-Item dist\ShortsForge\ShortsForge.exe dry-copy.exe
+          $tool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1).FullName
+          & $tool sign /f dry.pfx /p dryrun /fd SHA256 dry-copy.exe
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
+          $sig = Get-AuthenticodeSignature dry-copy.exe
+          Write-Host "signature: $($sig.Status) signer: $($sig.SignerCertificate.Subject)"
+          if (-not $sig.SignerCertificate) { throw "the file was not signed" }
+          Remove-Item dry.pfx, dry-copy.exe
 
       - name: Sign the files (only if you added the signing secrets, see packaging/SIGNING.md)
         if: ${{ env.SIGN_PFX_BASE64 != '' }}

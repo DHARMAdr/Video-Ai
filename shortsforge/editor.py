@@ -634,13 +634,37 @@ def render(timeline: dict, out_file, log=print, preview: bool = False, output=No
             args += ["-i", str(part)]
         kind = plan["transition"]["type"]
         fade = min(plan["transition"]["seconds"], min(lengths) * 0.45)
-        if len(parts) > 1 and kind != "none":
+        # v0.25: a Library TRANSITION clip that covers a cut between two pieces becomes a REAL cross-fade / slide / wipe
+        # there (xfade). Only that one cut changes; the other cuts keep the global setting. A transition clip that
+        # covers no cut falls back to the simple dip in fx_graph below. `_cut` marks clips that were used here.
+        per_cut, cut_at = {}, 0.0
+        cut_times = []
+        for length in lengths[:-1]:
+            cut_at += length
+            cut_times.append(cut_at)
+        for t in plan["texts"]:
+            f = t.get("fx")
+            if not f or f["transition"] == "none" or f["effect"] != "none" or f["filter"] != "none" or not cut_times:
+                continue
+            mid = (t["start"] + t["end"]) / 2
+            near = min(range(len(cut_times)), key=lambda c: abs(cut_times[c] - mid))
+            if t["start"] - 0.05 <= cut_times[near] <= t["end"] + 0.05 and (near + 1) not in per_cut:
+                per_cut[near + 1] = (f["transition"], max(0.2, min(2.0, t["end"] - t["start"])))
+                t["_cut"] = True
+        if len(parts) > 1 and (kind != "none" or per_cut):
             video, audio, total = "0:v", "0:a", lengths[0]
             for i in range(1, len(parts)):
-                graph.append(f"[{video}][{i}:v]xfade=transition={kind}:duration={fade:.3f}"
-                             f":offset={total - fade:.3f}[v{i}]")
-                graph.append(f"[{audio}][{i}:a]acrossfade=d={fade:.3f}[a{i}]")
-                video, audio, total = f"v{i}", f"a{i}", total + lengths[i] - fade
+                k, sec = per_cut.get(i, (kind, plan["transition"]["seconds"]))
+                sec = min(sec, min(lengths[i - 1], lengths[i]) * 0.45)
+                if k == "none":                                  # a hard cut between two cross-faded cuts
+                    graph.append(f"[{video}][{i}:v]concat=n=2:v=1:a=0[v{i}]")
+                    graph.append(f"[{audio}][{i}:a]concat=n=2:v=0:a=1[a{i}]")
+                    video, audio, total = f"v{i}", f"a{i}", total + lengths[i]
+                    continue
+                graph.append(f"[{video}][{i}:v]xfade=transition={k}:duration={sec:.3f}"
+                             f":offset={total - sec:.3f}[v{i}]")
+                graph.append(f"[{audio}][{i}:a]acrossfade=d={sec:.3f}[a{i}]")
+                video, audio, total = f"v{i}", f"a{i}", total + lengths[i] - sec
         else:
             pads = "".join(f"[{i}:v][{i}:a]" for i in range(len(parts)))
             graph.append(f"{pads}concat=n={len(parts)}:v=1:a=1[vc][ac]")
@@ -679,7 +703,7 @@ def render(timeline: dict, out_file, log=print, preview: bool = False, output=No
             video, audio, total = "vman", "aman", want
         # v0.25: Library looks / filters / effects / transitions placed on their own row act on the picture here,
         # below the overlays and text (so text stays sharp). They are stored as texts that carry an `fx` dict.
-        fx_items = [t for t in plan["texts"] if t.get("fx")]
+        fx_items = [t for t in plan["texts"] if t.get("fx") and not t.get("_cut")]
         plan["texts"] = [t for t in plan["texts"] if not t.get("fx")]
         fx_lines, video = fx_graph(fx_items, video, width, height)
         graph += fx_lines
